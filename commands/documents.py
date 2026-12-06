@@ -5,11 +5,6 @@ from discord.ext import commands
 
 EMBED_COLOUR = discord.Colour(0x355E3B)
 
-# Channel the embed is posted to when no channel is given in the command.
-# Set INFO_CHANNEL_ID in your .env file.
-INFO_CHANNEL_ID = int(os.getenv("INFO_CHANNEL_ID", "0"))
-
-
 def doc(file_id: str) -> str:
     return f"https://docs.google.com/document/d/{file_id}/view"
 
@@ -135,27 +130,19 @@ class Documents(commands.GroupCog, group_name="documents", group_description="Fa
     def __init__(self, bot: commands.Bot):
         self.bot = bot
 
-    @app_commands.command(name="post", description="Post the documents embed in the information channel")
-    @app_commands.describe(channel="Channel to post in (defaults to the information channel)")
+    @app_commands.command(name="post", description="Post the documents embed in this channel")
     @is_management()
-    async def post(self, interaction: discord.Interaction, channel: discord.TextChannel | None = None):
-        target = channel or interaction.client.get_channel(INFO_CHANNEL_ID)
-        if target is None:
-            await interaction.response.send_message(
-                "No channel found. Pick a channel in the command or set INFO_CHANNEL_ID in the .env file.",
-                ephemeral=True,
-            )
-            return
-
+    async def post(self, interaction: discord.Interaction):
+        target = interaction.channel
         try:
             await target.send(embed=build_documents_embed())
         except discord.Forbidden:
             await interaction.response.send_message(
-                f"I don't have permission to send messages in {target.mention}.", ephemeral=True
+                "I don't have permission to send messages in this channel.", ephemeral=True
             )
             return
 
-        await interaction.response.send_message(f"Documents posted in {target.mention}.", ephemeral=True)
+        await interaction.response.send_message("Documents posted in this channel.", ephemeral=True)
 
     @app_commands.command(name="list", description="Show the document links just to you")
     async def list_documents(self, interaction: discord.Interaction):
