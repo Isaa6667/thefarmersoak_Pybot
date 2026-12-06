@@ -15,7 +15,7 @@ DOCUMENTS = {
     "Staff Handbook (all staff must read)": [
         (
             "Staff Guidelines",
-            doc("1pRmpLE99w76h0YiDqOknVQpi1gIaHOjQYreekDwUKRs"),
+            doc("1aEIIeVlsQJBHim3j14cNxx3gIUQEjsj0ROIjj94-Iys"),
             "How we serve customers, take orders, deal with complaints and follow fire procedures, "
             "plus the greeting and service scripts.",
         ),
