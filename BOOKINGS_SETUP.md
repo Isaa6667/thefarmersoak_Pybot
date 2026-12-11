@@ -33,20 +33,41 @@ ROBLOX_UNIVERSE_ID=10774935156
 BOOKINGS_CHANNEL_ID=123456789012345678   # channel for "new booking" / "cancelled" posts
 BOOKINGS_STAFF_ROLE_ID=123456789012345678 # optional, defaults to MANAGEMENT_ROLE_ID
 PUBLIC_BOOKINGS=true                      # false = only staff can /book
+BOOKING_REMINDER_MINUTES=60               # DM a reminder this long before (0 = off)
 ```
 
 Restart the bot.
+
+## Booking panel
+
+Run `/bookings panel` (staff only) in the channel where guests should book, for example `#book-a-table`. The bot posts an embed with three buttons:
+
+| Button | What it does |
+|---|---|
+| 📅 **Make a booking** | Opens a form (date, time, guests, name, notes). The bot picks the smallest free table that fits. |
+| 📋 **My bookings** | Shows that person's upcoming bookings, privately, with a menu to cancel one. |
+| ✖️ **Cancel a booking** | Same as My bookings, for cancelling. |
+
+The buttons keep working after the bot restarts, so you only need to post the panel once.
+
+### DMs
+
+- After booking, the guest gets a **DM with the booking and a Cancel button**. The button asks "Are you sure?" first, and works straight from DMs, even days later.
+- About an hour before the booking (`BOOKING_REMINDER_MINUTES`), they get a **reminder DM**, also with the Cancel button.
+- If staff cancel their booking (in Discord or on the laptop in game), the guest gets a **DM saying it was cancelled**.
+- If someone has DMs closed, the booking still works. The bot tells them to keep the 6-letter code.
 
 ## Commands
 
 | Command | Who | What |
 |---|---|---|
-| `/book when time party name [table] [notes]` | everyone* | Books a table. With no table given, it picks the smallest free one that fits. |
+| `/book` | everyone* | With no options, it opens the booking form. You can also type it all in: `when time party name [table] [notes]`. With no table given, it picks the smallest free one that fits. |
 | `/bookings add ...` | everyone* | Same as `/book`. |
 | `/bookings list [when]` | staff | Shows every booking on a day. |
 | `/bookings free when time` | staff | Shows which tables are free at that time. |
 | `/bookings cancel code` | staff, or whoever booked it | Cancels a booking by its 6-letter code. |
-| `/bookings mine` | everyone | Shows your upcoming Discord bookings. |
+| `/bookings mine` | everyone | Shows your upcoming Discord bookings, with a cancel menu. |
+| `/bookings panel` | staff | Posts the booking panel in this channel. |
 
 \* Staff only if `PUBLIC_BOOKINGS=false`.
 
