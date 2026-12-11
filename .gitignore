@@ -1,0 +1,9 @@
+# secrets (bot token, Roblox API key)
+.env
+
+# local state the bot writes while running
+bookings_seen.json
+cohort_data.json
+
+__pycache__/
+*.pyc
