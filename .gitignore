@@ -8,6 +8,7 @@ moderation_data.json
 quiz_data.json
 suggestions_data.json
 loa_data.json
+shifts_data.json
 *.tmp
 
 __pycache__/
