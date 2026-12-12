@@ -986,16 +986,16 @@ class Activity(commands.GroupCog, group_name="activity", group_description="Staf
             await interaction.followup.send(embed=e)
             return
         groups = (
-            ("On duty", "🟢", [p for p in players if p.get("team") and p.get("duty")]),
-            ("On the Staff team, off duty", "🟡", [p for p in players if p.get("team") and not p.get("duty")]),
-            ("In game, not on the Staff team (not counted)", "⚪", [p for p in players if not p.get("team")]),
+            ("On duty", [p for p in players if p.get("team") and p.get("duty")]),
+            ("On the Staff team, off duty", [p for p in players if p.get("team") and not p.get("duty")]),
+            ("In game, not on the Staff team (not counted)", [p for p in players if not p.get("team")]),
         )
-        e.description = (f"**{len(players)}** staff in game, **{len(groups[0][2]) + len(groups[1][2])}** on the Staff team, "
-                         f"**{len(groups[0][2])}** on duty")
-        for name, icon, people in groups:
+        e.description = (f"**{len(players)}** staff in game, **{len(groups[0][1]) + len(groups[1][1])}** on the Staff team, "
+                         f"**{len(groups[0][1])}** on duty")
+        for name, people in groups:
             if people:
                 e.add_field(name=f"{name} ({len(people)})",
-                            value="\n".join(f"{icon} **{p['name']}** ({p.get('role')})" for p in people)[:1024], inline=False)
+                            value="\n".join(f"**{p['name']}** ({p.get('role')})" for p in people)[:1024], inline=False)
         await interaction.followup.send(embed=e)
 
     @app_commands.command(name="inactive", description="Staff who haven't been in game for a while")
