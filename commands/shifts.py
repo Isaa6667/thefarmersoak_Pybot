@@ -28,10 +28,7 @@ GAME_LINK = os.getenv("GAME_LINK", "https://www.roblox.com/games/122905746336727
 DATA_FILE = "shifts_data.json"
 FOOTER = "The Farmers Oak"
 
-GREEN = discord.Colour(0x355E3B)
-AMBER = discord.Colour(0xD69628)
-GREY = discord.Colour(0x7A7F85)
-RED = discord.Colour(0xBE3C32)
+COLOUR = discord.Colour(0x355E3B)  # The Farmers Oak green, on every shift post
 
 STATUS = {
     "scheduled": "Scheduled",
@@ -47,8 +44,11 @@ def load():
     return jsonfile.load(DATA_FILE, {"next": 1, "items": {}})
 
 
-def announcement(guild: discord.Guild | None, title: str, body: str, colour) -> discord.Embed:
-    e = discord.Embed(title=title, description=f"-# {dates.ddmmyyyy(dates.today())}\n\n{body}", colour=colour)
+def announcement(guild: discord.Guild | None, title: str, body: str, cc: bool = False) -> discord.Embed:
+    top = f"-# {dates.ddmmyyyy(dates.today())}"
+    if cc:
+        top += "\n**CC:** @everyone"
+    e = discord.Embed(title=title, description=f"{top}\n\n{body}", colour=COLOUR)
     icon = guild.icon.url if guild and guild.icon else None
     e.set_author(name="The Farmers Oak", icon_url=icon)
     e.set_footer(text=FOOTER)
@@ -64,9 +64,11 @@ def join_button() -> discord.ui.Button:
 
 
 def ping_text(ping: bool) -> tuple[str | None, discord.AllowedMentions]:
+    # Discord never pings from inside an embed, so the actual ping goes above it.
+    # The embed shows the CC line, matching the old announcements.
     if not ping:
         return None, discord.AllowedMentions.none()
-    return "**CC:** @everyone", discord.AllowedMentions(everyone=True)
+    return "@everyone", discord.AllowedMentions(everyone=True)
 
 
 # ---------------------------------------------------------------- scheduled shifts
@@ -83,8 +85,7 @@ def scheduled_embed(guild, num: int, s: dict) -> discord.Embed:
         "Press **I'll be there** below if you plan on joining the shift so we can get an idea of attendance!\n\n"
         "We look forward to seeing you at The Farmers Oak!"
     )
-    colour = {"scheduled": AMBER, "started": GREEN, "ended": GREY, "cancelled": RED}[s["status"]]
-    e = announcement(guild, "Scheduled Shift", body, colour)
+    e = announcement(guild, "Scheduled Shift", body, cc=s.get("cc", True))
     count = len(s["going"])
     e.add_field(name="Coming", value=f"{count} {'person' if count == 1 else 'people'}")
     e.add_field(name="Status", value=STATUS[s["status"]])
@@ -218,7 +219,7 @@ class Shifts(commands.GroupCog, group_name="shift", group_description="Shift ann
             data = load()
             num = data["next"]
             data["next"] += 1
-            s = {"at": at.timestamp(), "status": "scheduled", "going": [],
+            s = {"at": at.timestamp(), "status": "scheduled", "going": [], "cc": ping,
                  "by": interaction.user.id, "channel_id": None, "message_id": None}
             content, mentions = ping_text(ping)
             message = await self.send(interaction, content, mentions,
@@ -246,7 +247,7 @@ class Shifts(commands.GroupCog, group_name="shift", group_description="Shift ann
         view = discord.ui.View(timeout=None)
         view.add_item(join_button())
         await self.send(interaction, content, mentions,
-                        announcement(interaction.guild, "Shift Announcement", body, GREEN), view)
+                        announcement(interaction.guild, "Shift Announcement", body, cc=ping), view)
         num, s = await todays_shift(("scheduled",), "started")
         if s:
             await refresh_scheduled(self.bot, interaction.guild, num, s)
@@ -264,7 +265,7 @@ class Shifts(commands.GroupCog, group_name="shift", group_description="Shift ann
             "See you next time!"
         )
         await self.send(interaction, None, discord.AllowedMentions.none(),
-                        announcement(interaction.guild, "Shift Concluded", body, GREY))
+                        announcement(interaction.guild, "Shift Concluded", body))
         num, s = await todays_shift(("started", "scheduled"), "ended")
         if s:
             await refresh_scheduled(self.bot, interaction.guild, num, s)
@@ -290,7 +291,7 @@ class Shifts(commands.GroupCog, group_name="shift", group_description="Shift ann
             content = "For everyone who was coming: " + " ".join(f"<@{u}>" for u in s["going"][:50])
             mentions = discord.AllowedMentions(users=True)
         await self.send(interaction, content, mentions,
-                        announcement(interaction.guild, "Shift Cancelled", body, RED))
+                        announcement(interaction.guild, "Shift Cancelled", body))
         if s:
             await refresh_scheduled(self.bot, interaction.guild, num, s)
 
