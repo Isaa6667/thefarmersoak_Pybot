@@ -43,6 +43,7 @@ QUIZ_REVIEW_CHANNEL_ID=123456789012345678  # where finished quizzes go for Manag
 BOOKINGS_CHANNEL_ID=123456789012345678     # staff channel for new and cancelled bookings
 SUGGESTIONS_CHANNEL_ID=123456789012345678  # where /suggest posts ideas
 LOA_CHANNEL_ID=123456789012345678          # where leave requests go for Management
+SHIFT_CHANNEL_ID=123456789012345678        # where shift announcements are posted
 
 # Optional
 LOA_ROLE_ID=123456789012345678             # role given to staff while they're on leave
@@ -95,6 +96,7 @@ so to add a feature you just drop a new file in there.
 | `bookings.py` | Table bookings, shared with the laptop in game |
 | `suggestions.py` | `/suggest`, with voting and Management reviews |
 | `leave.py` | Leave of absence requests |
+| `shifts.py` | Shift announcements: scheduled, starting, finished and cancelled |
 | `moderation.py` | Warnings, timeouts, kicks, bans, case numbers and mod logs |
 | `documents.py` | The embed with links to the staff handbook and pub documents |
 | `system.py` | `/system ping` and `/system status` |
@@ -106,8 +108,8 @@ so to add a feature you just drop a new file in there.
 The last three (training) are switched off in `.env.example`. Take them out of
 `DISABLED_MODULES` to turn training back on.
 
-Outside `commands/` there are two small shared files: `perms.py` (who's staff, a moderator or
-Management) and `jsonfile.py` (saving data safely).
+Outside `commands/` there are a few small shared files: `perms.py` (who's staff, a moderator or
+Management), `jsonfile.py` (saving data safely) and `dates.py` (reading dates and times people type).
 
 ### Suggestions
 
@@ -130,6 +132,24 @@ approved or denied the voting closes.
 
 `/loa end` brings someone back early (or cancels a request), and `/loa list` shows who's away now
 and who's off soon.
+
+### Shift announcements
+
+Management only. Each one posts your announcement as an embed with the server logo and today's date.
+
+| Command | Posts |
+|---|---|
+| `/shift schedule <date> <time>` | **Scheduled Shift**, with an **I'll be there** button and a live count of who's coming |
+| `/shift start` | **Shift Announcement**, the shift is on now |
+| `/shift end` | **Shift Concluded** |
+| `/shift cancel [reason]` | **Shift Cancelled** |
+
+- Times are UK time. The scheduled post also shows each person the time where they are.
+- `schedule` and `start` ping @everyone. Add `ping:False` to post without the ping.
+- If there's a scheduled shift today, `start`, `end` and `cancel` update its post too.
+  `cancel` also mentions everyone who said they were coming.
+- Posts go in `SHIFT_CHANNEL_ID`, or the channel you're in if it isn't set.
+  The bot needs **Mention Everyone** there to ping @everyone.
 
 ### `/system status`
 
@@ -223,3 +243,4 @@ so they never end up on GitHub.
 | `bookings_seen.json` | Which bookings have already been posted, so they aren't posted twice |
 | `suggestions_data.json` | Suggestions and who voted which way |
 | `loa_data.json` | Leave requests and decisions |
+| `shifts_data.json` | Scheduled shifts and who signed up |
