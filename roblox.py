@@ -12,8 +12,10 @@ import os
 
 import aiohttp
 
+import settings
+
 API_KEY = os.getenv("ROBLOX_API_KEY", "")
-UNIVERSE_ID = os.getenv("ROBLOX_UNIVERSE_ID", "10774935156")
+UNIVERSE_ID = settings.text("ROBLOX_UNIVERSE_ID", "10774935156")
 
 
 class RobloxError(Exception):
