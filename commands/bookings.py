@@ -23,10 +23,9 @@ Commands
   /bookings cancel code      staff, or the person who booked it on Discord
 
 .env
-  ROBLOX_API_KEY          Open Cloud key (see BOOKINGS_SETUP.md for the permissions it needs)
+  ROBLOX_API_KEY          Open Cloud key (see README.md for the permissions it needs)
   ROBLOX_UNIVERSE_ID      10774935156
   BOOKINGS_CHANNEL_ID     channel where new / cancelled bookings are posted for staff
-  BOOKINGS_STAFF_ROLE_ID  role that can list / cancel any booking (falls back to MANAGEMENT_ROLE_ID)
   PUBLIC_BOOKINGS         "true" (default) lets everyone book, "false" = staff only
   BOOKING_REMINDER_MINUTES  minutes before a booking to DM a reminder (default 60, 0 = off)
 """
@@ -45,13 +44,14 @@ import discord
 from discord import app_commands
 from discord.ext import commands, tasks
 
+import perms
+
 # ------------------------------------------------------------------ settings (keep in step with BookingConfig in the game)
 API_KEY = os.getenv("ROBLOX_API_KEY", "")
 UNIVERSE_ID = os.getenv("ROBLOX_UNIVERSE_ID", "10774935156")
 DATASTORE = os.getenv("BOOKINGS_DATASTORE", "FarmersOakBookings_v1")
 TOPIC = "FarmersOakBookings"
 BOOKINGS_CHANNEL_ID = int(os.getenv("BOOKINGS_CHANNEL_ID", "0"))
-STAFF_ROLE_ID = int(os.getenv("BOOKINGS_STAFF_ROLE_ID") or os.getenv("MANAGEMENT_ROLE_ID") or "0")
 PUBLIC_BOOKINGS = os.getenv("PUBLIC_BOOKINGS", "true").lower() == "true"
 REMINDER_MINUTES = int(os.getenv("BOOKING_REMINDER_MINUTES", "60"))
 
@@ -185,28 +185,12 @@ def clashes(bookings, time: str, table: int, ignore=None):
     return None
 
 
-def is_staff(member) -> bool:
-    if not isinstance(member, discord.Member):
-        return False
-    if member.guild_permissions.administrator:
-        return True
-    return STAFF_ROLE_ID != 0 and any(r.id == STAFF_ROLE_ID for r in member.roles)
-
-
-def staff_only():
-    async def predicate(interaction: discord.Interaction) -> bool:
-        if is_staff(interaction.user):
-            return True
-        raise app_commands.CheckFailure("Only staff can use this command.")
-    return app_commands.check(predicate)
-
-
 def booking_line(b) -> str:
     who = b.get("name", "?")
-    src = " · Discord" if b.get("source") == "discord" else ""
-    notes = f" — {b['notes']}" if b.get("notes") else ""
+    src = ", via Discord" if b.get("source") == "discord" else ""
+    notes = f" ({b['notes']})" if b.get("notes") else ""
     status = STATUS.get(b.get("status"), "Booked")
-    return f"`{b['time']}` **T{b['table']}** {who} ({b.get('party', '?')}) · {status}{src} · `{b['code']}`{notes}"
+    return f"`{b['time']}` **T{b['table']}** {who} ({b.get('party', '?')}), {status}{src}, `{b['code']}`{notes}"
 
 
 def months_ahead() -> list[str]:
@@ -223,7 +207,7 @@ def booking_embed(title: str, b: dict, colour=GREEN, description: str | None = N
     e = discord.Embed(title=title, colour=colour, description=description)
     e.add_field(name="Name", value=b.get("name", "?"))
     e.add_field(name="When", value=f"{pretty_date(b['date'])} at {b['time']}")
-    e.add_field(name="Table", value=f"Table {b['table']} · {b.get('party', '?')} guests")
+    e.add_field(name="Table", value=f"Table {b['table']}, {b.get('party', '?')} guests")
     if b.get("notes"):
         e.add_field(name="Notes", value=b["notes"], inline=False)
     where = f"Discord ({b.get('discordUser', '?')})" if b.get("source") == "discord" else f"In game by {b.get('by', '?')}"
@@ -348,9 +332,9 @@ async def say(interaction: discord.Interaction, text: str = None, **kw):
         await interaction.response.send_message(text, **kw)
 
 
-class BookingForm(discord.ui.Modal, title="Book a table · The Farmers Oak"):
+class BookingForm(discord.ui.Modal, title="Book a table"):
     when = discord.ui.TextInput(label="Date", placeholder="today, tomorrow, 24/12 ...", max_length=20)
-    time = discord.ui.TextInput(label=f"Time ({OPEN_TIME} – {LAST_BOOKING})", placeholder="19:30", max_length=8)
+    time = discord.ui.TextInput(label=f"Time ({OPEN_TIME} to {LAST_BOOKING})", placeholder="19:30", max_length=8)
     party = discord.ui.TextInput(label="Number of guests", placeholder="2", max_length=2)
     name = discord.ui.TextInput(label="Name / Roblox username", max_length=40)
     notes = discord.ui.TextInput(label="Anything we should know? (optional)", style=discord.TextStyle.paragraph,
@@ -363,7 +347,7 @@ class BookingForm(discord.ui.Modal, title="Book a table · The Farmers Oak"):
     async def on_submit(self, interaction: discord.Interaction):
         await interaction.response.defer(ephemeral=True, thinking=True)
         if not self.party.value.strip().isdigit():
-            await say(interaction, "⚠️ Number of guests should be a number, like `4`.")
+            await say(interaction, "Number of guests has to be a number, like `4`.")
             return
         await get_cog(interaction.client).book_and_reply(
             interaction, self.when.value, self.time.value, int(self.party.value), self.name.value, None, self.notes.value)
@@ -374,7 +358,7 @@ class CancelButton(discord.ui.DynamicItem[discord.ui.Button], template=r"fo-book
 
     def __init__(self, code: str):
         super().__init__(discord.ui.Button(label="Cancel booking", style=discord.ButtonStyle.danger,
-                                           custom_id=f"fo-booking:cancel:{code}", emoji="✖️"))
+                                           custom_id=f"fo-booking:cancel:{code}"))
         self.code = code
 
     @classmethod
@@ -397,16 +381,16 @@ class ConfirmView(discord.ui.View):
         try:
             b = await get_cog(interaction.client).cancel_booking(interaction.user, self.code)
         except (BookingError, RobloxError, aiohttp.ClientError, asyncio.TimeoutError) as e:
-            await say(interaction, f"⚠️ {e}")
+            await say(interaction, str(e))
             return
         self.stop()
         await interaction.edit_original_response(
-            content=f"✅ Cancelled your booking for {pretty_date(b['date'])} at {b['time']}.", view=None)
+            content=f"Done, your booking for {pretty_date(b['date'])} at {b['time']} is cancelled.", view=None)
 
     @discord.ui.button(label="Keep it", style=discord.ButtonStyle.secondary)
     async def no(self, interaction: discord.Interaction, button: discord.ui.Button):
         self.stop()
-        await interaction.response.edit_message(content="Booking kept 👍", view=None)
+        await interaction.response.edit_message(content="No problem, your booking is still on.", view=None)
 
 
 def booking_dm_view(code: str) -> discord.ui.View:
@@ -423,8 +407,8 @@ class MyBookingsView(discord.ui.View):
         self.bookings = {b["code"]: b for b in bookings}
         options = [
             discord.SelectOption(
-                label=f"{short_date(b['date'])} {b['time']} · Table {b['table']}"[:100],
-                description=f"{b.get('name', '?')} · {b.get('party', '?')} guests"[:100],
+                label=f"{short_date(b['date'])} at {b['time']}, table {b['table']}"[:100],
+                description=f"{b.get('name', '?')}, {b.get('party', '?')} guests"[:100],
                 value=b["code"],
             )
             for b in bookings[:25]
@@ -441,13 +425,13 @@ class MyBookingsView(discord.ui.View):
 
 
 def my_bookings_embed(bookings: list[dict]) -> discord.Embed:
-    e = discord.Embed(title="📅 Your bookings", colour=GREEN)
+    e = discord.Embed(title="Your bookings", colour=GREEN)
     if not bookings:
         e.description = "You have no upcoming bookings. Press **Make a booking** to book a table."
     else:
         e.description = "\n".join(
-            f"**{pretty_date(b['date'])}** at **{b['time']}** · Table {b['table']} · {b.get('party', '?')} guests"
-            f" · {b.get('name', '?')} · `{b['code']}`"
+            f"**{pretty_date(b['date'])}** at **{b['time']}**, table {b['table']} for {b.get('party', '?')}"
+            f" under {b.get('name', '?')} (`{b['code']}`)"
             for b in bookings
         )[:4000]
     e.set_footer(text=FOOTER)
@@ -460,34 +444,34 @@ class PanelView(discord.ui.View):
     def __init__(self):
         super().__init__(timeout=None)
 
-    @discord.ui.button(label="Make a booking", style=discord.ButtonStyle.success, emoji="📅", custom_id="fo-booking:panel:book")
+    @discord.ui.button(label="Make a booking", style=discord.ButtonStyle.success, custom_id="fo-booking:panel:book")
     async def book(self, interaction: discord.Interaction, button: discord.ui.Button):
-        if not PUBLIC_BOOKINGS and not is_staff(interaction.user):
+        if not PUBLIC_BOOKINGS and not perms.is_staff(interaction.user):
             await say(interaction, "Bookings are made by staff. Ask a member of staff to book for you.")
             return
         await interaction.response.send_modal(BookingForm(interaction.user))
 
-    @discord.ui.button(label="My bookings", style=discord.ButtonStyle.primary, emoji="📋", custom_id="fo-booking:panel:mine")
+    @discord.ui.button(label="My bookings", style=discord.ButtonStyle.primary, custom_id="fo-booking:panel:mine")
     async def mine(self, interaction: discord.Interaction, button: discord.ui.Button):
         await get_cog(interaction.client).show_mine(interaction)
 
-    @discord.ui.button(label="Cancel a booking", style=discord.ButtonStyle.danger, emoji="✖️", custom_id="fo-booking:panel:cancel")
+    @discord.ui.button(label="Cancel a booking", style=discord.ButtonStyle.danger, custom_id="fo-booking:panel:cancel")
     async def cancel(self, interaction: discord.Interaction, button: discord.ui.Button):
         await get_cog(interaction.client).show_mine(interaction, cancelling=True)
 
 
 def panel_embed() -> discord.Embed:
     e = discord.Embed(
-        title="🍽️ Book a table at The Farmers Oak",
+        title="Book a table at The Farmers Oak",
         colour=GREEN,
         description=(
-            "Reserve a table for you and your friends, and it's waiting for you in game.\n\n"
-            "📅 **Make a booking**: pick a day, time and number of guests, and we'll find you a table.\n"
-            "📋 **My bookings**: see what you've booked.\n"
-            "✖️ **Cancel a booking**: plans changed? Cancel it here or from your DM.\n\n"
-            f"🕚 Bookings from **{OPEN_TIME}** to **{LAST_BOOKING}** (UK time), up to {DAYS_AHEAD} days ahead, "
-            f"up to {MAX_PARTY} guests.\n"
-            "📩 You'll get a DM with your booking and a reminder before it, so keep DMs open for this server."
+            "Coming in with friends? Book a table here and it'll be held for you in game.\n\n"
+            "**Make a booking** - pick a day, a time and how many of you there are, and we'll find a table.\n"
+            "**My bookings** - see what you've got booked.\n"
+            "**Cancel a booking** - plans changed? Cancel here, or from the DM we send you.\n\n"
+            f"We take bookings from **{OPEN_TIME}** to **{LAST_BOOKING}** UK time, up to {DAYS_AHEAD} days ahead, "
+            f"for up to {MAX_PARTY} people.\n"
+            "We'll DM you your booking and a reminder before it, so keep your DMs open for this server."
         ),
     )
     e.set_footer(text=FOOTER)
@@ -512,15 +496,6 @@ class Bookings(commands.GroupCog, group_name="bookings", group_description="Tabl
         self.bot.remove_dynamic_items(CancelButton)
         if self.store.session:
             await self.store.session.close()
-
-    async def cog_app_command_error(self, interaction: discord.Interaction, error: app_commands.AppCommandError):
-        err = error.original if isinstance(error, app_commands.CommandInvokeError) else error
-        if isinstance(err, (RobloxError, aiohttp.ClientError, asyncio.TimeoutError)):
-            print(f"[bookings] {err}")
-            msg = "Bookings are unavailable right now, try again in a minute."
-        else:
-            msg = str(err)
-        await say(interaction, f"⚠️ {msg}")
 
     # ---------------------------------------------------------- posting
     async def post(self, embed: discord.Embed):
@@ -613,7 +588,7 @@ class Bookings(commands.GroupCog, group_name="bookings", group_description="Tabl
         b = await self.store.get(key)
         if not b:
             raise BookingError("That booking no longer exists.")
-        by_staff = is_staff(user) and b.get("discordId") != str(user.id)
+        by_staff = perms.is_staff(user) and b.get("discordId") != str(user.id)
         if not by_staff and b.get("discordId") != str(user.id):
             raise BookingError("You can only cancel bookings you made.")
         async with self.lock:
@@ -624,12 +599,12 @@ class Bookings(commands.GroupCog, group_name="bookings", group_description="Tabl
         await self.store.publish(b["date"])
         who = getattr(user, "display_name", user.name)
         await self.post(discord.Embed(
-            title="❌ Booking cancelled",
-            description=f"{b.get('name')} · {pretty_date(b['date'])} at {b['time']} · Table {b['table']} · cancelled by {who}",
+            title="Booking cancelled",
+            description=f"{b.get('name')}, {pretty_date(b['date'])} at {b['time']}, table {b['table']}. Cancelled by {who}.",
             colour=RED,
         ))
         if by_staff and b.get("discordId"):
-            await self.dm(b["discordId"], booking_embed("❌ Your booking was cancelled", b, RED,
+            await self.dm(b["discordId"], booking_embed("Your booking was cancelled", b, RED,
                                                         "Sorry, the pub had to cancel this booking. Feel free to book another time."))
         return b
 
@@ -647,19 +622,19 @@ class Bookings(commands.GroupCog, group_name="bookings", group_description="Tabl
         try:
             b = await self.create_booking(interaction.user, when, time, party, name, table, notes)
         except BookingError as e:
-            await say(interaction, f"⚠️ {e}")
+            await say(interaction, str(e))
             return
         except (RobloxError, aiohttp.ClientError, asyncio.TimeoutError) as e:
             print(f"[bookings] booking failed: {e}")
-            await say(interaction, "⚠️ Bookings are unavailable right now, try again in a minute.")
+            await say(interaction, "Bookings are down right now, give it a minute and try again.")
             return
         sent = await self.dm(interaction.user.id,
-                             booking_embed("✅ You're booked in!", b, description="See you at The Farmers Oak. "
-                                           "Need to cancel? Press the button below."),
+                             booking_embed("You're booked in", b, description="See you at The Farmers Oak. "
+                                           "If you can't make it, press the button below to cancel."),
                              booking_dm_view(b["code"]))
-        extra = "I've sent the details to your DMs." if sent else "I couldn't DM you (your DMs are closed), so keep the code to cancel later."
-        await say(interaction, extra, embed=booking_embed("✅ Table booked", b), view=booking_dm_view(b["code"]))
-        await self.post(booking_embed("📅 New booking (Discord)", b))
+        extra = "I've sent the details to your DMs." if sent else "Your DMs are closed so I couldn't message you. Hang on to the code in case you need to cancel."
+        await say(interaction, extra, embed=booking_embed("Table booked", b), view=booking_dm_view(b["code"]))
+        await self.post(booking_embed("New booking from Discord", b))
 
     async def show_mine(self, interaction: discord.Interaction, cancelling: bool = False):
         await interaction.response.defer(ephemeral=True, thinking=True)
@@ -667,7 +642,7 @@ class Bookings(commands.GroupCog, group_name="bookings", group_description="Tabl
             mine = await self.my_upcoming(interaction.user.id)
         except (RobloxError, aiohttp.ClientError, asyncio.TimeoutError) as e:
             print(f"[bookings] my bookings failed: {e}")
-            await say(interaction, "⚠️ Bookings are unavailable right now, try again in a minute.")
+            await say(interaction, "Bookings are down right now, give it a minute and try again.")
             return
         if cancelling and not mine:
             await say(interaction, "You have no upcoming bookings to cancel.")
@@ -720,7 +695,7 @@ class Bookings(commands.GroupCog, group_name="bookings", group_description="Tabl
                 continue
             self.seen[key] = {"name": b.get("name"), "source": b.get("source"), "discordId": b.get("discordId")}
             if b.get("source") != "discord" and b["code"] not in removed_codes:  # not just an in-game edit
-                await self.post(booking_embed("📅 New booking (made in game)", b))
+                await self.post(booking_embed("New booking from in game", b))
 
         for key in sorted(set(self.seen) - current):
             info = parse_key(key)
@@ -733,12 +708,12 @@ class Bookings(commands.GroupCog, group_name="bookings", group_description="Tabl
                 continue
             b = {**info, "name": old.get("name", "?"), "source": old.get("source")}
             await self.post(discord.Embed(
-                title="❌ Booking cancelled",
-                description=f"{b['name']} · {pretty_date(b['date'])} at {b['time']} · Table {b['table']} · `{b['code']}`",
+                title="Booking cancelled in game",
+                description=f"{b['name']}, {pretty_date(b['date'])} at {b['time']}, table {b['table']} (`{b['code']}`)",
                 colour=RED,
             ))
             if old.get("discordId"):  # cancelled in game: tell the guest
-                await self.dm(old["discordId"], booking_embed("❌ Your booking was cancelled", b, RED,
+                await self.dm(old["discordId"], booking_embed("Your booking was cancelled", b, RED,
                                                               "Sorry, the pub had to cancel this booking. Feel free to book another time."))
 
         # reminders for today's Discord bookings
@@ -755,8 +730,8 @@ class Bookings(commands.GroupCog, group_name="bookings", group_description="Tabl
                     meta["reminded"] = True
                     if b and b.get("status") == "booked":
                         await self.dm(meta["discordId"], booking_embed(
-                            "⏰ Your table is booked soon", b, AMBER,
-                            f"Your booking is at **{b['time']}** today, see you soon!"), booking_dm_view(b["code"]))
+                            "Your table is coming up", b, AMBER,
+                            f"Just a reminder, you're booked in at **{b['time']}** today. See you soon."), booking_dm_view(b["code"]))
         self.save_seen()
 
     @watch.before_loop
@@ -765,17 +740,17 @@ class Bookings(commands.GroupCog, group_name="bookings", group_description="Tabl
 
     # ---------------------------------------------------------- slash commands
     @app_commands.command(name="panel", description="Post the booking panel (buttons to book, view and cancel)")
-    @staff_only()
+    @perms.staff_only()
     async def panel(self, interaction: discord.Interaction):
         await interaction.channel.send(embed=panel_embed(), view=PanelView())
-        await say(interaction, "Booking panel posted ✅")
+        await say(interaction, "Booking panel posted.")
 
     @app_commands.command(name="add", description="Book a table (staff can book for anyone)")
     @app_commands.describe(when="today, tomorrow, 24/12 or 2026-12-24", time="e.g. 19:30", party="number of guests",
                            name="name / Roblox username for the booking", table="leave blank to pick a free table", notes="optional")
     async def add(self, interaction: discord.Interaction, when: str, time: str, party: int, name: str,
                   table: int | None = None, notes: str | None = None):
-        if not PUBLIC_BOOKINGS and not is_staff(interaction.user):
+        if not PUBLIC_BOOKINGS and not perms.is_staff(interaction.user):
             raise app_commands.CheckFailure("Bookings are made by staff. Ask a member of staff to book for you.")
         await self.book_and_reply(interaction, when, time, party, name, table, notes)
 
@@ -785,25 +760,25 @@ class Bookings(commands.GroupCog, group_name="bookings", group_description="Tabl
 
     @app_commands.command(name="list", description="Show every booking on a day")
     @app_commands.describe(when="today (default), tomorrow, 24/12 or 2026-12-24")
-    @staff_only()
+    @perms.staff_only()
     async def list_(self, interaction: discord.Interaction, when: str = "today"):
         await interaction.response.defer(ephemeral=True)
         d = parse_date(when)
         if not d:
             raise app_commands.AppCommandError("I couldn't read that date.")
         bookings = await self.store.day(d.isoformat())
-        e = discord.Embed(title=f"Bookings · {pretty_date(d.isoformat())}", colour=GREEN)
+        e = discord.Embed(title=f"Bookings for {pretty_date(d.isoformat())}", colour=GREEN)
         if not bookings:
             e.description = "Nothing booked yet."
         else:
             guests = sum(int(b.get("party", 0)) for b in bookings if b.get("status") != "noshow")
             e.description = "\n".join(booking_line(b) for b in bookings)[:4000]
-            e.set_footer(text=f"{len(bookings)} bookings · {guests} guests · {FOOTER}")
+            e.set_footer(text=f"{len(bookings)} bookings, {guests} guests | {FOOTER}")
         await say(interaction, embed=e)
 
     @app_commands.command(name="free", description="Which tables are free at a time")
     @app_commands.describe(when="today, tomorrow, 24/12 or 2026-12-24", time="e.g. 19:30")
-    @staff_only()
+    @perms.staff_only()
     async def free(self, interaction: discord.Interaction, when: str, time: str):
         await interaction.response.defer(ephemeral=True)
         d, mins = parse_date(when), parse_time(time)
@@ -813,8 +788,8 @@ class Bookings(commands.GroupCog, group_name="bookings", group_description="Tabl
         rows = []
         for t, seats in TABLES.items():
             clash = clashes(bookings, from_minutes(mins), t)
-            rows.append(f"🔴 T{t} ({seats}) booked {clash['time']} – {clash.get('name', '?')}" if clash else f"🟢 T{t} ({seats}) free")
-        e = discord.Embed(title=f"Tables at {from_minutes(mins)} · {pretty_date(d.isoformat())}", description="\n".join(rows), colour=GREEN)
+            rows.append(f"T{t} ({seats} seats) - taken, {clash.get('name', '?')} at {clash['time']}" if clash else f"T{t} ({seats} seats) - **free**")
+        e = discord.Embed(title=f"Tables at {from_minutes(mins)}, {pretty_date(d.isoformat())}", description="\n".join(rows), colour=GREEN)
         await say(interaction, embed=e)
 
     @app_commands.command(name="cancel", description="Cancel a booking by its code")
@@ -835,7 +810,7 @@ class Bookings(commands.GroupCog, group_name="bookings", group_description="Tabl
                        table="leave blank and we'll pick one", notes="anything we should know")
 async def book(interaction: discord.Interaction, when: str | None = None, time: str | None = None,
                party: int | None = None, name: str | None = None, table: int | None = None, notes: str | None = None):
-    if not PUBLIC_BOOKINGS and not is_staff(interaction.user):
+    if not PUBLIC_BOOKINGS and not perms.is_staff(interaction.user):
         await say(interaction, "Bookings are made by staff. Ask a member of staff to book for you.")
         return
     if not (when and time and party):

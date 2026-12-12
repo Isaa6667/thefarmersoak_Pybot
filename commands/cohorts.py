@@ -7,6 +7,8 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
+import perms
+
 DATA_FILE = Path("cohort_data.json")
 
 
@@ -14,7 +16,6 @@ def get_ids():
     return {
         "guild": int(os.getenv("GUILD_ID", "0")),
         "category": int(os.getenv("STAFF_CATEGORY_ID", "0")),
-        "management": int(os.getenv("MANAGEMENT_ROLE_ID", "0")),
         "cohort_role": int(os.getenv("COHORT_ROLE_ID", "0")),
     }
 
@@ -37,40 +38,29 @@ def save_data(data):
     DATA_FILE.write_text(json.dumps(data, indent=2))
 
 
-def management_only():
-    async def predicate(interaction: discord.Interaction):
-        ids = get_ids()
-        role = interaction.guild.get_role(ids["management"]) if interaction.guild else None
-
-        if role is None or role not in interaction.user.roles:
-            raise app_commands.CheckFailure(
-                "You need the Management role to use this command."
-            )
-
-        return True
-
-    return app_commands.check(predicate)
-
-
 async def get_configured_objects(guild):
     ids = get_ids()
 
     missing = [
-        key for key in ("category", "management", "cohort_role")
-        if not ids[key]
+        name for name, value in (
+            ("STAFF_CATEGORY_ID", ids["category"]),
+            ("MANAGEMENT_ROLE_ID", perms.management_roles()),
+            ("COHORT_ROLE_ID", ids["cohort_role"]),
+        )
+        if not value
     ]
 
     if missing:
         raise RuntimeError("Missing IDs in .env: " + ", ".join(missing))
 
     category = guild.get_channel(ids["category"])
-    management = guild.get_role(ids["management"])
+    management = [role for role in map(guild.get_role, perms.management_roles()) if role]
     cohort_role = guild.get_role(ids["cohort_role"])
 
     if category is None or not isinstance(category, discord.CategoryChannel):
         raise RuntimeError("STAFF_CATEGORY_ID must be the ID of a server category.")
 
-    if management is None:
+    if not management:
         raise RuntimeError("MANAGEMENT_ROLE_ID does not match a role in this server.")
 
     if cohort_role is None:
@@ -128,7 +118,7 @@ class Cohorts(commands.GroupCog, group_name="cohort", group_description="Manage 
         name="newtrainingcohort",
         description="Create the next training cohort channel"
     )
-    @management_only()
+    @perms.management_only()
     async def new_training_cohort(self, interaction: discord.Interaction):
 
         await interaction.response.defer(ephemeral=True)
@@ -205,12 +195,15 @@ class Cohorts(commands.GroupCog, group_name="cohort", group_description="Manage 
                 view_channel=False
             ),
 
-            management: discord.PermissionOverwrite(
-                view_channel=True,
-                send_messages=True,
-                read_message_history=True,
-                manage_messages=True
-            ),
+            **{
+                role: discord.PermissionOverwrite(
+                    view_channel=True,
+                    send_messages=True,
+                    read_message_history=True,
+                    manage_messages=True
+                )
+                for role in management
+            },
 
             cohort_role: discord.PermissionOverwrite(
                 view_channel=True,
@@ -259,7 +252,7 @@ class Cohorts(commands.GroupCog, group_name="cohort", group_description="Manage 
         description="Add a member to the current training cohort"
     )
     @app_commands.describe(user="The member to add")
-    @management_only()
+    @perms.management_only()
     async def add_member(
         self,
         interaction: discord.Interaction,
@@ -309,16 +302,14 @@ class Cohorts(commands.GroupCog, group_name="cohort", group_description="Manage 
         # Acceptance DM
         try:
             embed = discord.Embed(
-                title="Congratulations! You've Been Accepted!",
+                title="You're in",
                 description=(
-                    "Congratulations! Your application has been successful.\n\n"
-                    "Welcome to **The Farmers Oak Training Programme**!\n\n"
-                    "You've officially been accepted into our staff training cohort. "
-                    "We're looking forward to having you as part of the team.\n\n"
-                    f"**Your Training Cohort:** {channel.name}\n\n"
-                    "Please head over to your assigned cohort channel for further "
-                    "information and instructions from Management.\n\n"
-                    "Welcome to The Farmers Oak!"
+                    "Good news, your application was successful and you've got a place "
+                    "in our next training group. Really glad to have you on board.\n\n"
+                    f"**Your cohort:** {channel.name}\n\n"
+                    "Head over to that channel when you get a chance. Management will "
+                    "post everything you need to know there.\n\n"
+                    "See you at The Farmers Oak."
                 ),
                 colour=discord.Colour(0x355E3B)
             )
@@ -350,7 +341,7 @@ class Cohorts(commands.GroupCog, group_name="cohort", group_description="Manage 
         description="Remove a member from the current training cohort"
     )
     @app_commands.describe(user="The member to remove")
-    @management_only()
+    @perms.management_only()
     async def remove_member(
         self,
         interaction: discord.Interaction,
@@ -405,7 +396,7 @@ class Cohorts(commands.GroupCog, group_name="cohort", group_description="Manage 
         name="info",
         description="Show the active training cohort"
     )
-    @management_only()
+    @perms.management_only()
     async def cohort_info(self, interaction: discord.Interaction):
 
         data = load_data()

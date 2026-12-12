@@ -4,6 +4,11 @@
 # local state the bot writes while running
 bookings_seen.json
 cohort_data.json
+moderation_data.json
+quiz_data.json
+suggestions_data.json
+loa_data.json
+*.tmp
 
 __pycache__/
 *.pyc

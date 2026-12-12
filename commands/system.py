@@ -1,26 +1,85 @@
+import math
+import os
+
 import discord
 from discord import app_commands
 from discord.ext import commands
 
+import perms
 
-class System(commands.GroupCog, group_name="system", group_description="Staff system administration"):
+EMBED_COLOUR = discord.Colour(0x355E3B)
+
+# what each part of the bot needs in .env. "bot" is always checked.
+NEEDS = {
+    "bot": ["GUILD_ID", "STAFF_ROLE_ID", "MOD_ROLE_ID", "MANAGEMENT_ROLE_ID"],
+    "moderation": ["MOD_LOG_CHANNEL_ID"],
+    "trainingquiz": ["QUIZ_REVIEW_CHANNEL_ID"],
+    "cohorts": ["STAFF_CATEGORY_ID", "COHORT_ROLE_ID"],
+    "bookings": ["ROBLOX_API_KEY", "BOOKINGS_CHANNEL_ID"],
+    "suggestions": ["SUGGESTIONS_CHANNEL_ID"],
+    "leave": ["LOA_CHANNEL_ID"],
+}
+
+
+def check_setting(name: str, guild: discord.Guild | None) -> str | None:
+    """None if the setting looks right, otherwise what's wrong with it"""
+    raw = os.getenv(name, "").strip()
+    if not raw:
+        return "not set"
+    if guild is None or not name.endswith("_ID") or name in ("GUILD_ID", "ROBLOX_UNIVERSE_ID"):
+        return None
+    ids = [int(part) for part in raw.replace(" ", "").split(",") if part.isdigit()]
+    if not ids:
+        return "isn't a Discord ID"
+    if name.endswith("_ROLE_ID"):
+        missing = [i for i in ids if guild.get_role(i) is None]
+        return f"no role with ID {missing[0]} in this server" if missing else None
+    missing = [i for i in ids if guild.get_channel(i) is None]
+    return f"no channel with ID {missing[0]} in this server" if missing else None
+
+
+def latency(bot) -> str:
+    # discord.py has no latency yet for the first few seconds after connecting
+    return "still connecting" if math.isnan(bot.latency) else f"{round(bot.latency * 1000)}ms"
+
+
+class System(commands.GroupCog, group_name="system", group_description="Check on the bot"):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
 
-    @app_commands.command(name="ping", description="Check whether the bot is responding")
+    @app_commands.command(name="ping", description="Check the bot is responding")
     async def ping(self, interaction: discord.Interaction):
         await interaction.response.send_message(
-            f"Pong! Gateway latency: {round(self.bot.latency * 1000)}ms",
-            ephemeral=True
-        )
+            f"Pong, {latency(self.bot)}.", ephemeral=True)
 
-    @app_commands.command(name="status", description="Show bot status")
+    @app_commands.command(name="status", description="How the bot is running and whether it's set up right")
+    @perms.staff_only()
     async def status(self, interaction: discord.Interaction):
-        embed = discord.Embed(title="Bot status", color=discord.Color.green())
-        embed.add_field(name="Status", value="Online", inline=True)
-        embed.add_field(name="Latency", value=f"{round(self.bot.latency * 1000)}ms", inline=True)
-        embed.add_field(name="Servers", value=str(len(self.bot.guilds)), inline=True)
-        await interaction.response.send_message(embed=embed, ephemeral=True)
+        on = getattr(self.bot, "modules_on", [])
+        off = getattr(self.bot, "modules_off", [])
+        started = getattr(self.bot, "started", None)
+
+        e = discord.Embed(title="Bot status", colour=EMBED_COLOUR)
+        e.add_field(name="Latency", value=latency(self.bot))
+        e.add_field(name="Online since", value=discord.utils.format_dt(started, "R") if started else "Unknown")
+        e.add_field(name="Commands", value=str(len(list(self.bot.tree.walk_commands()))))
+        e.add_field(name="Running", value=", ".join(on) or "Nothing", inline=False)
+        if off:
+            e.add_field(name="Switched off", value=", ".join(off), inline=False)
+
+        problems = []
+        for module in ["bot", *on]:
+            for name in NEEDS.get(module, []):
+                issue = check_setting(name, interaction.guild)
+                if issue:
+                    problems.append(f"`{name}` {issue}")
+        e.add_field(
+            name="Settings",
+            value="\n".join(dict.fromkeys(problems))[:1024] if problems else "Everything's set up.",
+            inline=False,
+        )
+        e.set_footer(text="The Farmers Oak")
+        await interaction.response.send_message(embed=e, ephemeral=True)
 
 
 async def setup(bot: commands.Bot):

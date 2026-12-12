@@ -1,20 +1,8 @@
-import os
 import discord
 from discord import app_commands
 from discord.ext import commands
 
 EMBED_COLOUR = discord.Colour(0x355E3B)
-REVIEW_CHANNEL_ID = 1568717370149830877
-
-def is_management():
-    async def predicate(interaction: discord.Interaction):
-        role_id = int(os.getenv("MANAGEMENT_ROLE_ID", "0"))
-        if not role_id:
-            raise app_commands.CheckFailure("Management role has not been configured.")
-        if not any(role.id == role_id for role in interaction.user.roles):
-            raise app_commands.CheckFailure("Only Management can use this command.")
-        return True
-    return app_commands.check(predicate)
 
 class TrainingSystem(commands.Cog):
     def __init__(self, bot):
@@ -27,7 +15,7 @@ class TrainingSystem(commands.Cog):
         embed = discord.Embed(
             title="The Farmers Oak | Staff Training Manual",
             description=(
-                "Here are the reference guidelines and answers to help you pass your training quiz.\n\n"
+                "Everything you need to know for the training quiz.\n\n"
                 "**1. Fire Procedure:** Evacuate immediately via the nearest fire exit and gather at the assembly point.\n"
                 "**2. Unhappy Customers:** Remain calm, apologize sincerely, and fetch a manager if necessary.\n"
                 "**3. Food Service Order:** Drinks first, starters second, mains third, and clear plates between courses.\n"
@@ -50,12 +38,12 @@ class TrainingSystem(commands.Cog):
         embed = discord.Embed(
             title="The Farmers Oak | Staff Onboarding",
             description=(
-                "Welcome to staff training! Here is what you need to complete:\n\n"
-                "• Receive your quiz via a management command (`/trainingquiz user`)\n"
-                "• Complete both Part 1 and Part 2 via the secure modals\n"
-                "• Attend both theory training and practical sessions\n"
-                "• Wait for management review and approval\n\n"
-                "Use `/training manual` to review the required guidelines before starting."
+                "Welcome to staff training. Here's what you need to get through:\n\n"
+                "1. Management will send you the quiz (they use `/quiz`).\n"
+                "2. Fill in both parts of the quiz.\n"
+                "3. Come along to a theory session and a practical session.\n"
+                "4. Management will look over everything and let you know.\n\n"
+                "Have a read of `/training manual` before you start, all the answers are in there."
             ),
             colour=EMBED_COLOUR
         )

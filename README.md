@@ -1,0 +1,225 @@
+# The Farmers Oak bot
+
+The Discord bot for The Farmers Oak, a Roblox country pub. It handles table bookings
+(synced with the booking laptop in game), staff training, moderation and staff documents.
+
+Type `/cmds` in Discord for a menu of every command, sorted into sections.
+
+## Running it
+
+You need Python 3.10 or newer.
+
+```
+pip install -r requirements.txt
+python bot.py
+```
+
+The bot reads its settings from a `.env` file next to `bot.py` (see below). Never commit
+`.env`. It holds the bot token and the Roblox key.
+
+In the Discord developer portal, turn on the **Server Members** intent for the bot,
+or it won't start.
+
+## Settings (`.env`)
+
+Copy `.env.example` to `.env` and fill it in. Every setting the bot uses is listed there.
+
+```
+# Required
+DISCORD_TOKEN=your-bot-token
+
+# Your server. With this set, commands show up instantly there.
+# Leave it out and commands go global, which can take up to an hour to appear.
+GUILD_ID=123456789012345678
+
+# Roles: who can do what (see "Roles" below)
+STAFF_ROLE_ID=123456789012345678
+MOD_ROLE_ID=123456789012345678
+MANAGEMENT_ROLE_ID=123456789012345678
+
+# Channels
+MOD_LOG_CHANNEL_ID=123456789012345678      # where moderation actions are logged
+QUIZ_REVIEW_CHANNEL_ID=123456789012345678  # where finished quizzes go for Management to mark
+BOOKINGS_CHANNEL_ID=123456789012345678     # staff channel for new and cancelled bookings
+SUGGESTIONS_CHANNEL_ID=123456789012345678  # where /suggest posts ideas
+LOA_CHANNEL_ID=123456789012345678          # where leave requests go for Management
+
+# Optional
+LOA_ROLE_ID=123456789012345678             # role given to staff while they're on leave
+DISABLED_MODULES=cohorts,trainingquiz      # parts of the bot to switch off (see below)
+
+# Training cohorts
+STAFF_CATEGORY_ID=123456789012345678       # category new cohort channels are made in
+COHORT_ROLE_ID=123456789012345678          # role given to people added to a cohort
+
+# Bookings (only needed if you use bookings, see below)
+ROBLOX_API_KEY=paste-the-key-here
+ROBLOX_UNIVERSE_ID=10774935156
+PUBLIC_BOOKINGS=true                       # false = only staff can book
+BOOKING_REMINDER_MINUTES=60                # reminder DM this long before, 0 turns it off
+```
+
+`/system status` tells you if any of these are missing.
+
+### Roles
+
+Every command checks the same three roles, set in `.env`. Each one can be a single role ID or a
+few separated by commas, like `MOD_ROLE_ID=111,222`. Higher ranks can do everything below them:
+
+| Rank | Can use |
+|---|---|
+| Server admins | Everything (anyone with the Administrator permission) |
+| Management | The quiz, cohorts, posting documents, approving leave, reviewing suggestions, plus everything below |
+| Moderators | Warnings, timeouts, kicks, bans and mod logs, plus everything below |
+| Staff | Booking lists and cancelling any booking, leave requests |
+
+The rules live in `perms.py`. A new command just adds `@perms.staff_only()`,
+`@perms.mod_only()` or `@perms.management_only()` above it.
+
+### Switching parts of the bot off
+
+List file names from `commands/` (without `.py`) in `DISABLED_MODULES` and restart.
+Their commands disappear from Discord. Remove them from the list to bring them back.
+
+```
+DISABLED_MODULES=training_system,trainingquiz,cohorts
+```
+
+## What's in it
+
+Each file in `commands/` is one part of the bot. `bot.py` loads them all when it starts,
+so to add a feature you just drop a new file in there.
+
+| File | What it does |
+|---|---|
+| `bookings.py` | Table bookings, shared with the laptop in game |
+| `suggestions.py` | `/suggest`, with voting and Management reviews |
+| `leave.py` | Leave of absence requests |
+| `moderation.py` | Warnings, timeouts, kicks, bans, case numbers and mod logs |
+| `documents.py` | The embed with links to the staff handbook and pub documents |
+| `system.py` | `/system ping` and `/system status` |
+| `cmds.py` | The `/cmds` menu |
+| `trainingquiz.py` | The 10 question staff quiz and the review buttons for Management |
+| `training_system.py` | `/training manual` and `/training info` |
+| `cohorts.py` | Training cohort channels: making them and adding or removing people |
+
+The last three (training) are switched off in `.env.example`. Take them out of
+`DISABLED_MODULES` to turn training back on.
+
+Outside `commands/` there are two small shared files: `perms.py` (who's staff, a moderator or
+Management) and `jsonfile.py` (saving data safely).
+
+### Suggestions
+
+Anyone can run `/suggest`. It opens a short form, then posts the idea in `SUGGESTIONS_CHANNEL_ID`
+with **For** and **Against** buttons and a thread to talk about it. Clicking your vote again takes
+it back. People can suggest once every 5 minutes.
+
+Management uses `/suggestion review` with the number off the post to mark it approved, denied,
+or being looked at, with an optional note. The person who suggested it gets a DM, and once it's
+approved or denied the voting closes.
+
+### Leave of absence
+
+1. Staff run `/loa request` and fill in their first and last day away and why (up to 90 days).
+2. It's posted in `LOA_CHANNEL_ID` with **Approve** and **Deny** buttons that only Management can use.
+   Denying asks for an optional reason.
+3. The staff member gets a DM either way.
+4. If `LOA_ROLE_ID` is set, they get that role on the day their leave starts and it comes off by
+   itself when it's over.
+
+`/loa end` brings someone back early (or cancels a request), and `/loa list` shows who's away now
+and who's off soon.
+
+### `/system status`
+
+Staff can check the bot's latency, how long it's been up, which parts are running or switched off,
+and whether anything's missing in `.env`. It also spots role and channel IDs that don't exist in
+the server, which is the usual reason a feature quietly isn't working.
+
+### Training
+
+1. Management posts the quiz panel with `/quizembed`, or sends the quiz to people directly with `/quiz`.
+2. The trainee answers the questions in two parts.
+3. Their answers go to the review channel, where Management presses **Pass** or **Fail**.
+   The trainee gets a DM with the result.
+4. `/quizresults` shows someone's past attempts.
+
+`/cohort newtrainingcohort` makes the next cohort channel. `/cohort add` puts someone in it,
+gives them the cohort role and DMs them to say they got in.
+
+### Moderation
+
+`/warn`, `/timeout`, `/kick` and `/ban` all DM the user (if their DMs are open), give the action
+a case number and post it in the mod log channel. `/modlogs` shows everything on a user and
+`/case` looks up one case. Moderators, Management and server admins can use these.
+
+## Bookings
+
+The laptop on the front podium in game and the bot share one booking calendar. Every booking
+is saved in the Roblox data store `FarmersOakBookings_v1`, and the bot reads and writes it
+through Roblox Open Cloud.
+
+### Setting up the Roblox key
+
+In Creator Hub go to Open Cloud > API Keys > **Create API Key** and give it:
+
+- `universe-datastores.objects` on *The Farmers Oak*: **List**, **Read**, **Create**, **Update** and **Delete**
+- `universe-messaging-service` on *The Farmers Oak*: **Publish**
+- If you see `universe-datastores.control`, give it **List** too.
+- **Accepted IP addresses**: your bot host's IP, or `0.0.0.0/0` if it changes.
+
+Put the key in `.env` as `ROBLOX_API_KEY` and restart the bot. Never post it in Discord or put it in the game.
+
+### The booking panel
+
+Run `/bookings panel` in the channel where guests should book. It posts an embed with three buttons:
+
+- **Make a booking** opens a form (date, time, guests, name, notes) and picks the smallest free table that fits.
+- **My bookings** shows your upcoming bookings, with a menu to cancel one.
+- **Cancel a booking** goes straight to cancelling.
+
+The buttons keep working after a restart, so you only post the panel once.
+
+After booking, the guest gets a DM with the details and a cancel button. They get a reminder
+before the booking, and a DM if staff cancel it. If their DMs are closed the booking still
+works, they just need to keep the 6 letter code.
+
+### Booking commands
+
+| Command | Who | What |
+|---|---|---|
+| `/book` | everyone* | Opens the booking form. You can also fill it all in at once. |
+| `/bookings add` | everyone* | Same as `/book`, staff can book for anyone |
+| `/bookings mine` | everyone | Your upcoming bookings |
+| `/bookings cancel` | staff, or whoever booked it | Cancel by the 6 letter code |
+| `/bookings list` | staff | Every booking on a day |
+| `/bookings free` | staff | Which tables are free at a time |
+| `/bookings panel` | staff | Post the booking panel |
+
+\* Staff only if `PUBLIC_BOOKINGS=false`.
+
+Dates can be `today`, `tomorrow`, `24/12` or `2026-12-24`. All times are UK time.
+
+### How the sync works
+
+- **Discord to game:** the bot saves the booking and tells any open game servers, so the laptop updates within seconds.
+- **Game to Discord:** every minute the bot checks for bookings made or cancelled in game and posts them in `BOOKINGS_CHANNEL_ID`.
+- **Tables and opening times** are set in two places that have to match: `ReplicatedStorage.Bookings.BookingConfig`
+  in game, and `TABLES`, `OPEN_TIME` and the settings at the top of `commands/bookings.py`.
+- Names typed in Discord go through Roblox's text filter before staff see them in game.
+
+## Files the bot saves
+
+The bot keeps its data in JSON files next to `bot.py`. Keep them on a disk that isn't wiped
+when the host restarts, or you'll lose warnings and quiz results. They're in `.gitignore`
+so they never end up on GitHub.
+
+| File | What's in it |
+|---|---|
+| `moderation_data.json` | Warnings and moderation cases |
+| `quiz_data.json` | Quiz attempts and results |
+| `cohort_data.json` | The current training cohort |
+| `bookings_seen.json` | Which bookings have already been posted, so they aren't posted twice |
+| `suggestions_data.json` | Suggestions and who voted which way |
+| `loa_data.json` | Leave requests and decisions |

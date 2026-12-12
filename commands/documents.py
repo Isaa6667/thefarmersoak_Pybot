@@ -1,7 +1,8 @@
-import os
 import discord
 from discord import app_commands
 from discord.ext import commands
+
+import perms
 
 EMBED_COLOUR = discord.Colour(0x355E3B)
 
@@ -84,15 +85,6 @@ DOCUMENTS = {
 }
 
 
-def is_management():
-    async def predicate(interaction: discord.Interaction):
-        role_id = int(os.getenv("MANAGEMENT_ROLE_ID", "0"))
-        if not role_id:
-            raise app_commands.CheckFailure("Management role has not been configured.")
-        if not any(role.id == role_id for role in interaction.user.roles):
-            raise app_commands.CheckFailure("Only Management can use this command.")
-        return True
-    return app_commands.check(predicate)
 
 
 def build_documents_embed() -> discord.Embed:
@@ -131,7 +123,7 @@ class Documents(commands.GroupCog, group_name="documents", group_description="Fa
         self.bot = bot
 
     @app_commands.command(name="post", description="Post the documents embed in this channel")
-    @is_management()
+    @perms.management_only()
     async def post(self, interaction: discord.Interaction):
         target = interaction.channel
         try:
@@ -148,15 +140,6 @@ class Documents(commands.GroupCog, group_name="documents", group_description="Fa
     async def list_documents(self, interaction: discord.Interaction):
         await interaction.response.send_message(embed=build_documents_embed(), ephemeral=True)
 
-    async def cog_app_command_error(self, interaction: discord.Interaction, error: app_commands.AppCommandError):
-        if isinstance(error, app_commands.CheckFailure):
-            message = str(error) or "You can't use this command."
-            if interaction.response.is_done():
-                await interaction.followup.send(message, ephemeral=True)
-            else:
-                await interaction.response.send_message(message, ephemeral=True)
-            return
-        raise error
 
 
 async def setup(bot: commands.Bot):
