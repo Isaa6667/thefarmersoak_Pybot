@@ -29,6 +29,7 @@ ROBLOX_API_KEY needs universe-datastores.objects:list, :read and :delete on the 
 """
 import asyncio
 import io
+import json
 import os
 import time
 from collections import defaultdict
@@ -61,8 +62,10 @@ STORE = os.getenv("ACTIVITY_DATASTORE", "FarmersOakActivity_v1")
 LOG_STORE = os.getenv("ACTIVITY_LOG_DATASTORE", "FarmersOakActivityLog_v1")
 REPORT_CHANNEL_ID = settings.number("ACTIVITY_CHANNEL_ID")
 LOG_CHANNEL_ID = settings.number("ACTIVITY_LOG_CHANNEL_ID")
-SHEET_ID = os.getenv("ACTIVITY_SHEET_ID", "").strip()
-SERVICE_ACCOUNT_FILE = os.getenv("GOOGLE_SERVICE_ACCOUNT_FILE", "").strip()
+SHEET_ID = settings.text("ACTIVITY_SHEET_ID")
+if "/d/" in SHEET_ID:  # the whole link was pasted in: keep just the ID
+    SHEET_ID = SHEET_ID.split("/d/", 1)[1].split("/", 1)[0]
+SERVICE_ACCOUNT_FILE = settings.text("GOOGLE_SERVICE_ACCOUNT_FILE")
 DATA_FILE = "activity_data.json"
 
 COLOUR = discord.Colour(0x355E3B)
@@ -508,6 +511,53 @@ def rank_rows(records: list[dict]) -> list[list]:
             for g in by_rank(records, "7d")]
 
 
+def service_email() -> str:
+    """the service account's email, which the sheet has to be shared with"""
+    try:
+        with open(SERVICE_ACCOUNT_FILE, encoding="utf-8") as f:
+            return json.load(f).get("client_email", "") or "the service account"
+    except (OSError, ValueError):
+        return "the service account"
+
+
+def describe(err: Exception) -> str:
+    """an error as text, even the ones with no message (a timeout prints as nothing otherwise)"""
+    text = str(err).strip()
+    if isinstance(err, (asyncio.TimeoutError, TimeoutError)):
+        return "timed out waiting for a reply" + (f" ({text})" if text else "")
+    return f"{type(err).__name__}: {text}" if text else type(err).__name__
+
+
+def sheet_problem(err: Exception) -> str:
+    """what went wrong with the Google Sheet, in words someone can act on"""
+    name = type(err).__name__
+    if isinstance(err, FileNotFoundError):
+        return (f"can't find the key file '{SERVICE_ACCOUNT_FILE}'. Put the service account's JSON key next to bot.py "
+                "with that name (or set GOOGLE_SERVICE_ACCOUNT_FILE to where it is).")
+    if gspread and isinstance(err, gspread.exceptions.SpreadsheetNotFound):
+        return (f"Google can't find the sheet '{SHEET_ID}'. Share it with {service_email()} as an Editor, "
+                "and check ACTIVITY_SHEET_ID is the part of the link between /d/ and /edit.")
+    if gspread and isinstance(err, gspread.exceptions.APIError):
+        code = getattr(getattr(err, "response", None), "status_code", "?")
+        try:
+            detail = err.response.json().get("error", {}).get("message", "")
+        except Exception:
+            detail = str(err)
+        if code == 403 and ("has not been used" in detail or "is disabled" in detail):
+            return "the Google Sheets API is switched off. Turn it on for the project in Google Cloud (APIs & Services > Library)."
+        if code == 403:
+            return f"Google said no ({detail}). Share the sheet with {service_email()} as an Editor."
+        if code == 429:
+            return "Google's write limit was hit. It'll try again shortly."
+        return f"Google said {code}: {detail}"
+    if name == "RefreshError":
+        return ("Google rejected the key (it was deleted, or the file is wrong). Make a new JSON key for the "
+                "service account and replace the file.")
+    if isinstance(err, (ValueError, KeyError)):
+        return f"the key file '{SERVICE_ACCOUNT_FILE}' isn't a service account JSON key ({err})."
+    return describe(err)
+
+
 class Sheet:
     """the Google Sheet. Every call blocks, so they're run in a thread."""
 
@@ -527,6 +577,10 @@ class Sheet:
             client = gspread.service_account(filename=SERVICE_ACCOUNT_FILE)
             self.book = client.open_by_key(SHEET_ID)
         return self.book
+
+    def forget(self):
+        """after an error, open the sheet afresh next time (the key or sharing may have been fixed)"""
+        self.book = None
 
     def _tab(self, name: str):
         book = self._open()
@@ -622,6 +676,8 @@ class Activity(commands.GroupCog, group_name="activity", group_description="Staf
         self.data = jsonfile.load(DATA_FILE, {"last_report": "", "sheet_refreshed": 0})
         self.sheet_dirty = True   # the summary tabs need rewriting (also once when the bot starts)
         self.sheet_written = 0.0  # time.monotonic() of the last rewrite
+        self.sheet_error = ""     # the last sheet problem printed, so it isn't printed every few seconds
+        self.posted: set[str] = set()  # log batches already posted in the log channel
         super().__init__()
 
     async def cog_load(self):
@@ -648,7 +704,7 @@ class Activity(commands.GroupCog, group_name="activity", group_description="Staf
         if isinstance(error, app_commands.CheckFailure):
             text = str(error)
         elif isinstance(original, roblox.ERRORS):
-            text = f"Couldn't read activity from Roblox: {original}"
+            text = f"Couldn't read activity from Roblox: {describe(original)}"
         else:
             print(f"[activity] {interaction.command and interaction.command.qualified_name}: {original!r}")
             text = "Something went wrong getting activity. Try again in a minute."
@@ -888,8 +944,14 @@ class Activity(commands.GroupCog, group_name="activity", group_description="Staf
                 "(see the Activity section of the README).", ephemeral=True)
             return
         await interaction.response.defer(ephemeral=True)
-        copied = await self.copy_log_once()
-        await self.write_sheet()
+        try:
+            copied = await self.copy_log_once()
+            await self.write_sheet()
+        except Exception as e:
+            self.sheet.forget()
+            await interaction.followup.send(f"Couldn't update the sheet: {sheet_problem(e)}", ephemeral=True)
+            return
+        self.sheet_error = ""
         await interaction.followup.send(f"Updated, with {copied} new log entries. {self.sheet.url}", ephemeral=True)
 
     # ---------------- background jobs
@@ -909,11 +971,13 @@ class Activity(commands.GroupCog, group_name="activity", group_description="Staf
         for key, value in await self.store.get_many(LOG_STORE, keys):
             events = (value or {}).get("events") or []
             if events:
+                if channel is not None and key not in self.posted:
+                    await self.post_events(channel, events)
+                    self.posted.add(key)  # so a retry after a sheet error doesn't post it again
                 if self.sheet.enabled:
                     await self.sheet.append(log_rows(events))  # if this fails the batch stays and is tried again
-                if channel is not None:
-                    await self.post_events(channel, events)
             await self.store.delete(LOG_STORE, key)
+            self.posted.discard(key)
             copied += len(events)
         return copied
 
@@ -937,20 +1001,43 @@ class Activity(commands.GroupCog, group_name="activity", group_description="Staf
         self.data["sheet_refreshed"] = time.time()
         self.save()
 
+    def report_sheet(self, err: Exception | None):
+        """print sheet problems once (not every few seconds), and say when it works again"""
+        if err is None:
+            if self.sheet_error:
+                print("[activity] the Google Sheet is working again.")
+            self.sheet_error = ""
+            return
+        self.sheet.forget()
+        problem = sheet_problem(err)
+        if problem != self.sheet_error:
+            print(f"[activity] couldn't update the Google Sheet: {problem}")
+            self.sheet_error = problem
+
     @tasks.loop(seconds=SYNC_EVERY)
     async def copy_log(self):
         """every few seconds: copy anything new from the game, and rewrite the sheet's tabs if it changed"""
+        if self.sheet_error and time.monotonic() - self.sheet_written < SHEET_GAP:
+            return  # the sheet is broken: don't hammer Google, try again in a bit
         try:
             if await self.copy_log_once():
                 self.sheet_dirty = True
-        except Exception as e:  # keep the loop alive; it tries again in a few seconds
-            print(f"[activity] copying the log failed: {e}")
+        except roblox.ERRORS as e:
+            print(f"[activity] couldn't read the log from Roblox: {describe(e)}")
+            return
+        except Exception as e:  # keep the loop alive; it tries again shortly
+            self.sheet_written = time.monotonic()
+            self.report_sheet(e)
+            return
         if self.sheet.enabled and self.sheet_dirty and time.monotonic() - self.sheet_written >= SHEET_GAP:
             try:
                 await self.write_sheet()
+                self.report_sheet(None)
+            except roblox.ERRORS as e:
+                print(f"[activity] couldn't read activity from Roblox: {describe(e)}")
             except Exception as e:
                 self.sheet_written = time.monotonic()  # wait SHEET_GAP before trying again
-                print(f"[activity] updating the sheet failed: {e}")
+                self.report_sheet(e)
 
     @tasks.loop(minutes=5)
     async def refresh_sheet(self):
