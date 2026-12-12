@@ -1,4 +1,4 @@
-# secrets (bot token, Roblox API key)
+# secrets (bot token, Roblox API key, Google service account key)
 .env
 
 # local state the bot writes while running
@@ -10,6 +10,8 @@ suggestions_data.json
 loa_data.json
 shifts_data.json
 hr_data.json
+activity_data.json
+google-service-account.json
 *.tmp
 
 __pycache__/

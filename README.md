@@ -102,6 +102,7 @@ so to add a feature you just drop a new file in there.
 | `leave.py` | Leave of absence requests |
 | `shifts.py` | Shift announcements: scheduled, starting, finished and cancelled |
 | `hr.py` | Promotions, demotions, infractions with appeals, staff profiles, Roblox group ranking |
+| `activity.py` | Staff activity from the game: stats per person, per rank and for everyone, with charts and a Google Sheet |
 | `gameban.py` | Banning people from the Roblox game |
 | `moderation.py` | Warnings, timeouts, kicks, bans, case numbers and mod logs |
 | `documents.py` | The embed with links to the staff handbook and pub documents |
@@ -230,6 +231,52 @@ gives them the cohort role and DMs them to say they got in.
 a case number and post it in the mod log channel. `/modlogs` shows everything on a user and
 `/case` looks up one case. Moderators, Management and server admins can use these.
 
+## Staff activity
+
+`ServerScriptService.ActivityTracker` in the game records staff while they're **both** Roblox group
+rank 30 or higher **and** on the Staff team (time off the team doesn't count): how long they're on the team, how long they're on duty (`:onduty` / `:offduty`), how many shifts and
+sessions, day by day and hour by hour (UK time). It saves to the data store `FarmersOakActivity_v1`,
+and keeps a log of every join, leave and duty change in `FarmersOakActivityLog_v1`. The bot reads both
+with the same `ROBLOX_API_KEY` as bookings (it needs **List**, **Read** and **Delete** on data stores).
+
+Every command is for staff and draws a chart. `period` can be today, 7, 30 or 90 days, or all time.
+
+| Command | What it shows |
+|---|---|
+| `/activity profile [member] [roblox] [period]` | One person (you, if left blank): time in game and on duty, shifts, sessions, average session, days active, all time totals, usual time on, with hours per day |
+| `/activity overview [period]` | Everyone together: totals, staff active, averages, busiest day, weekday and hour, top 5, who's on now, with hours per day and busiest times |
+| `/activity ranks [period]` | Every group rank side by side: members, how many were active, hours, duty, shifts, average each, most active |
+| `/activity rank <rank> [period]` | Everyone on one rank |
+| `/activity leaderboard [period] [measure]` | Top 15 by time in game, time on duty or shifts |
+| `/activity heatmap [period] [member] [roblox]` | When staff are on, by weekday and hour |
+| `/activity live` | Who's on the Staff team in game right now, and who's on duty |
+| `/activity inactive [days]` | Staff not in game for a while (7 days by default) |
+| `/activity sheet` | Management: the Google Sheet link, and update it now |
+
+For Discord members the bot finds their Roblox account through Bloxlink (or a link Management made in HR).
+Every Monday at 09:00 the week's overview and ranks go to `ACTIVITY_CHANNEL_ID`, and with
+`ACTIVITY_LOG_CHANNEL_ID` set every join, leave and duty change is posted as it happens.
+
+### The Google Sheet
+
+Every minute the bot copies new log entries from the game to a Google Sheet, and every 15 minutes it
+rewrites the summary tabs. The sheet gets four tabs:
+
+- **Log**: every time someone joins or leaves the Staff team or goes on or off duty, with the time, rank and how long the session or shift lasted
+- **Staff**: one row per person: rank, first and last seen, hours, duty and shifts for 7 days, 30 days and all time
+- **Daily**: one row per day: hours in game, hours on duty, staff on, shifts and sessions
+- **Ranks**: one row per rank for the last 7 days
+
+To set it up:
+
+1. In [Google Cloud Console](https://console.cloud.google.com/) make a project, and turn on the **Google Sheets API**.
+2. Under IAM & Admin > Service Accounts, make a service account, then Keys > Add key > JSON. Save the file next to
+   `bot.py` as `google-service-account.json` (it's in `.gitignore`; never share it).
+3. Make a Google Sheet and share it with the service account's email (in the JSON file, `client_email`) as an **Editor**.
+4. Put the sheet's ID (the long part of its link between `/d/` and `/edit`) in `.env` as `ACTIVITY_SHEET_ID` and restart.
+
+Without the sheet or a log channel, the bot still tidies log entries older than 14 days out of Roblox.
+
 ## Bookings
 
 The laptop on the front podium in game and the bot share one booking calendar. Every booking
@@ -301,3 +348,4 @@ so they never end up on GitHub.
 | `loa_data.json` | Leave requests and decisions |
 | `shifts_data.json` | Scheduled shifts and who signed up |
 | `hr_data.json` | Infractions, appeals, promotion history and linked Roblox accounts |
+| `activity_data.json` | When the weekly activity report was last posted |
