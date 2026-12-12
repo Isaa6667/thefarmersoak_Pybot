@@ -1,6 +1,5 @@
 
 import json
-import os
 from pathlib import Path
 
 import discord
@@ -8,15 +7,16 @@ from discord import app_commands
 from discord.ext import commands
 
 import perms
+import settings
 
 DATA_FILE = Path("cohort_data.json")
 
 
 def get_ids():
     return {
-        "guild": int(os.getenv("GUILD_ID", "0")),
-        "category": int(os.getenv("STAFF_CATEGORY_ID", "0")),
-        "cohort_role": int(os.getenv("COHORT_ROLE_ID", "0")),
+        "guild": settings.number("GUILD_ID"),
+        "category": settings.number("STAFF_CATEGORY_ID"),
+        "cohort_role": settings.number("COHORT_ROLE_ID"),
     }
 
 

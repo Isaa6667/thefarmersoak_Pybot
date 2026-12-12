@@ -11,7 +11,8 @@ CATEGORIES = {
     "bookings": ("Bookings", "Booking tables and looking after reservations."),
     "staff": ("Staff", "Shift announcements, leave of absence and staff documents."),
     "training": ("Training", "The staff quiz, the manual and training cohorts."),
-    "moderation": ("Moderation", "Warnings, timeouts, kicks, bans and case logs."),
+    "hr": ("HR", "Promotions, demotions, infractions and staff profiles."),
+    "moderation": ("Moderation", "Warnings, timeouts, kicks, bans, game bans and case logs."),
     "general": ("General", "Suggestions, bot status and this list."),
 }
 
@@ -26,6 +27,8 @@ BY_NAME = {
     "documents": "staff",
     "training": "training",
     "cohort": "training",
+    "staff": "hr",
+    "infraction": "hr",
     "suggest": "general",
     "suggestion": "general",
     "system": "general",
@@ -33,6 +36,7 @@ BY_NAME = {
 }
 BY_COG = {
     "Moderation": "moderation",
+    "GameBans": "moderation",
     "TrainingQuiz": "training",
 }
 

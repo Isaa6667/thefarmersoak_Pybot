@@ -61,3 +61,25 @@ def parse_time(text: str) -> tuple[int, int] | None:
 
 def ddmmyyyy(d: Date) -> str:
     return d.strftime("%d/%m/%Y")
+
+
+def parse_duration(text: str) -> timedelta | None:
+    """Accepts things like 10m, 2h, 1d, 1w, or combos like 1d12h."""
+    matches = re.findall(r"(\d+)\s*([smhdw])", text.lower())
+    if not matches or "".join(f"{n}{u}" for n, u in matches) != re.sub(r"\s+", "", text.lower()):
+        return None
+    units = {"s": "seconds", "m": "minutes", "h": "hours", "d": "days", "w": "weeks"}
+    delta = timedelta()
+    for amount, unit in matches:
+        delta += timedelta(**{units[unit]: int(amount)})
+    return delta if delta.total_seconds() > 0 else None
+
+
+def format_duration(delta: timedelta) -> str:
+    seconds = int(delta.total_seconds())
+    parts = []
+    for name, size in (("day", 86400), ("hour", 3600), ("minute", 60), ("second", 1)):
+        if seconds >= size:
+            count, seconds = divmod(seconds, size)
+            parts.append(f"{count} {name}{'s' if count != 1 else ''}")
+    return ", ".join(parts) or "0 seconds"

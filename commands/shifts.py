@@ -22,8 +22,9 @@ from discord.ext import commands
 import dates
 import jsonfile
 import perms
+import settings
 
-CHANNEL_ID = int(os.getenv("SHIFT_CHANNEL_ID", "0"))
+CHANNEL_ID = settings.number("SHIFT_CHANNEL_ID")
 GAME_LINK = os.getenv("GAME_LINK", "https://www.roblox.com/games/122905746336727/The-Farmers-Oak")
 DATA_FILE = "shifts_data.json"
 FOOTER = "The Farmers Oak"
