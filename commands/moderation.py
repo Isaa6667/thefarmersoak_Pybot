@@ -1,6 +1,5 @@
 import json
 import os
-import re
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -9,6 +8,7 @@ from discord import app_commands
 from discord.ext import commands
 
 import perms
+from dates import format_duration, parse_duration
 
 # ---------------------------------------------------------------------------
 # Config
@@ -96,30 +96,6 @@ def get_warnings(guild_id: int, user_id: int) -> list:
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
-def parse_duration(text: str) -> timedelta | None:
-    """Accepts things like 10m, 2h, 1d, 1w, or combos like 1d12h."""
-    matches = re.findall(r"(\d+)\s*([smhdw])", text.lower())
-    if not matches or "".join(f"{n}{u}" for n, u in matches) != re.sub(r"\s+", "", text.lower()):
-        return None
-    units = {"s": "seconds", "m": "minutes", "h": "hours", "d": "days", "w": "weeks"}
-    delta = timedelta()
-    for amount, unit in matches:
-        delta += timedelta(**{units[unit]: int(amount)})
-    return delta if delta.total_seconds() > 0 else None
-
-
-def format_duration(delta: timedelta) -> str:
-    seconds = int(delta.total_seconds())
-    parts = []
-    for name, size in (("day", 86400), ("hour", 3600), ("minute", 60), ("second", 1)):
-        if seconds >= size:
-            count, seconds = divmod(seconds, size)
-            parts.append(f"{count} {name}{'s' if count != 1 else ''}")
-    return ", ".join(parts) or "0 seconds"
-
-
-
-
 def hierarchy_error(interaction: discord.Interaction, target: discord.Member) -> str | None:
     """Returns an error message if the target can't be actioned, otherwise None."""
     guild = interaction.guild

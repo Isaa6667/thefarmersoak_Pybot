@@ -44,9 +44,12 @@ BOOKINGS_CHANNEL_ID=123456789012345678     # staff channel for new and cancelled
 SUGGESTIONS_CHANNEL_ID=123456789012345678  # where /suggest posts ideas
 LOA_CHANNEL_ID=123456789012345678          # where leave requests go for Management
 SHIFT_CHANNEL_ID=123456789012345678        # where shift announcements are posted
+HR_LOG_CHANNEL_ID=123456789012345678       # promotions, demotions, infractions and appeals
 
 # Optional
 LOA_ROLE_ID=123456789012345678             # role given to staff while they're on leave
+PROMOTIONS_CHANNEL_ID=123456789012345678   # where promotions are announced
+ROBLOX_GROUP_ID=123456                     # your Roblox group, for ranking people in it
 DISABLED_MODULES=cohorts,trainingquiz      # parts of the bot to switch off (see below)
 
 # Training cohorts
@@ -70,8 +73,8 @@ few separated by commas, like `MOD_ROLE_ID=111,222`. Higher ranks can do everyth
 | Rank | Can use |
 |---|---|
 | Server admins | Everything (anyone with the Administrator permission) |
-| Management | The quiz, cohorts, posting documents, approving leave, reviewing suggestions, plus everything below |
-| Moderators | Warnings, timeouts, kicks, bans and mod logs, plus everything below |
+| Management | Promotions, infractions, shift announcements, approving leave, reviewing suggestions, posting documents, the quiz and cohorts, plus everything below |
+| Moderators | Warnings, timeouts, kicks, bans, game bans and mod logs, plus everything below |
 | Staff | Booking lists and cancelling any booking, leave requests |
 
 The rules live in `perms.py`. A new command just adds `@perms.staff_only()`,
@@ -97,6 +100,8 @@ so to add a feature you just drop a new file in there.
 | `suggestions.py` | `/suggest`, with voting and Management reviews |
 | `leave.py` | Leave of absence requests |
 | `shifts.py` | Shift announcements: scheduled, starting, finished and cancelled |
+| `hr.py` | Promotions, demotions, infractions with appeals, staff profiles, Roblox group ranking |
+| `gameban.py` | Banning people from the Roblox game |
 | `moderation.py` | Warnings, timeouts, kicks, bans, case numbers and mod logs |
 | `documents.py` | The embed with links to the staff handbook and pub documents |
 | `system.py` | `/system ping` and `/system status` |
@@ -109,7 +114,8 @@ The last three (training) are switched off in `.env.example`. Take them out of
 `DISABLED_MODULES` to turn training back on.
 
 Outside `commands/` there are a few small shared files: `perms.py` (who's staff, a moderator or
-Management), `jsonfile.py` (saving data safely) and `dates.py` (reading dates and times people type).
+Management), `jsonfile.py` (saving data safely), `dates.py` (reading dates, times and durations people type)
+and `roblox.py` (talking to Roblox).
 
 ### Suggestions
 
@@ -150,6 +156,50 @@ Management only. Each one posts your announcement as an embed with the server lo
   `cancel` also mentions everyone who said they were coming.
 - Posts go in `SHIFT_CHANNEL_ID`, or the channel you're in if it isn't set.
   The bot needs **Mention Everyone** there to ping @everyone.
+
+### HR
+
+**Promotions and demotions** (Management):
+
+- `/staff promote <member> <role> <reason>` gives them the role. Add `remove:` to take their old rank
+  off at the same time, and `roblox_rank:` to change their Roblox group rank too.
+- `/staff demote <member> <role> <reason>` takes the role away. Add `give:` for a lower role instead.
+- Both DM the staff member and log it in `HR_LOG_CHANNEL_ID`. Promotions are also announced in
+  `PROMOTIONS_CHANNEL_ID` if that's set.
+- You can't promote or demote yourself, anyone at or above your rank, or give a role above your own.
+
+**Infractions** (Management):
+
+- `/infraction give <member> <type> <reason>`: a warning, strike, demotion or termination, with a case number.
+  The staff member gets a DM with an **Appeal** button.
+- Appeals go to `HR_LOG_CHANNEL_ID` with **Accept** and **Deny** buttons. Accepting removes the infraction.
+- `/infraction revoke <case> <reason>` removes one, and `/infraction view <case>` looks one up.
+- Infractions only record what happened. A demotion or termination doesn't change anyone's roles
+  by itself, so use `/staff demote` or remove their roles as well.
+
+**Profiles:** `/staff profile [member]` shows their rank, roles, when they joined, their Roblox account,
+whether they're on leave, and their recent promotions. Infractions only show to Management and to
+the person themselves.
+
+**Roblox group ranking:**
+
+1. Set `ROBLOX_GROUP_ID` in `.env`.
+2. Give the Roblox API key `group:read` and `group:write`. Whoever owns the key has to outrank
+   the roles the bot hands out.
+3. Link each staff member once with `/staff roblox <member> <username>`.
+4. When promoting or demoting, pick their new rank from the `roblox_rank` list.
+
+### Game bans
+
+Moderators and up can ban people from the Roblox game with Roblox's own ban system, the same one
+as banning someone from your experience in Creator Hub. The ban covers every place in the game.
+
+- `/gameban <username> <reason>` bans permanently. Add `duration:` (like `1d`, `12h`, `2w`) for a
+  temporary ban, and `message:` to change what they see when they try to join.
+- Their alt accounts are banned too, unless you set `include_alts:False`.
+- `/gameunban <username> <reason>` lifts a ban, and `/gamebancheck <username>` shows whether someone is banned.
+- Every ban and unban is posted in `MOD_LOG_CHANNEL_ID`.
+- The Roblox API key needs `universe.user-restriction:read` and `universe.user-restriction:write`.
 
 ### `/system status`
 
@@ -244,3 +294,4 @@ so they never end up on GitHub.
 | `suggestions_data.json` | Suggestions and who voted which way |
 | `loa_data.json` | Leave requests and decisions |
 | `shifts_data.json` | Scheduled shifts and who signed up |
+| `hr_data.json` | Infractions, appeals, promotion history and linked Roblox accounts |
