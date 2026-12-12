@@ -26,6 +26,9 @@ spreadsheet with the service account's email as an Editor, then set GOOGLE_SERVI
 ACTIVITY_SHEET_ID. The bot fills four tabs: Log (every event), Staff, Daily and Ranks.
 
 ROBLOX_API_KEY needs universe-datastores.objects:list, :read and :delete on the two activity data stores.
+The game keeps an index entry of everyone tracked, one "live" entry for all servers and numbered log entries
+(log_1, log_2 ... up to "counter"), so the bot reads everything by name and only searches for leftovers
+from the old game script.
 """
 import asyncio
 import io
@@ -468,12 +471,27 @@ class ActivityStore:
                 return k, await self.get(store, k)
         return await asyncio.gather(*(one(k) for k in keys))
 
+    async def staff_keys(self) -> list[str]:
+        """u_<id> for everyone tracked: from the game's index entry, plus a search for any the index missed"""
+        keys = []
+        index = await self.get(STORE, "index")
+        ids = (index or {}).get("ids") or []
+        debug(f"staff: index lists {len(ids)} people")
+        keys += [f"u_{i}" for i in ids]
+        try:
+            for k in await self.keys(STORE, "u_"):
+                if k not in keys:
+                    keys.append(k)
+        except roblox.ERRORS as e:  # the index is enough on its own
+            debug(f"staff: searching for u_ keys failed ({describe(e)}), using the index only")
+        return keys
+
     async def staff(self, fresh: bool = False) -> list[dict]:
         """everyone the game has tracked, cached for a minute"""
         async with self.lock:
             if not fresh and self.cache and time.monotonic() - self.cached_at < 60:
                 return self.cache
-            keys = await self.keys(STORE, "u_")
+            keys = await self.staff_keys()
             found = await self.get_many(STORE, keys)
             self.cache = [v for _, v in found if v and v.get("userId")]
             self.cached_at = time.monotonic()
@@ -485,12 +503,18 @@ class ActivityStore:
     async def live(self) -> list[dict]:
         """who's in game now, from every running server"""
         now = time.time()
+        servers = list(((await self.get(STORE, "live")) or {}).get("servers", {}).values())
+        try:  # servers still running the old game script write live_<JobId> instead
+            servers += [v for _, v in await self.get_many(STORE, await self.keys(STORE, "live_")) if v]
+        except roblox.ERRORS as e:
+            debug(f"live: searching for live_ keys failed ({describe(e)})")
         players = {}
-        for _, v in await self.get_many(STORE, await self.keys(STORE, "live_")):
-            if v and now - v.get("updated", 0) < LIVE_STALE:
+        for v in servers:
+            if isinstance(v, dict) and now - v.get("updated", 0) < LIVE_STALE:
                 for p in v.get("players") or []:
                     p.setdefault("team", True)  # lists from before team was added only had people on the team
                     players[p.get("id")] = p
+        debug(f"live: {len(servers)} servers, {len(players)} staff in game")
         return sorted(players.values(), key=lambda p: (-p.get("rank", 0), p.get("name", "").lower()))
 
 
@@ -718,11 +742,12 @@ class Activity(commands.GroupCog, group_name="activity", group_description="Staf
         self.bot = bot
         self.store = ActivityStore()
         self.sheet = Sheet()
-        self.data = jsonfile.load(DATA_FILE, {"last_report": "", "sheet_refreshed": 0})
+        self.data = jsonfile.load(DATA_FILE, {"last_report": "", "sheet_refreshed": 0, "log_read": 0})
         self.sheet_dirty = True   # the summary tabs need rewriting (also once when the bot starts)
         self.sheet_written = 0.0  # time.monotonic() of the last rewrite
         self.sheet_error = ""     # the last sheet problem printed, so it isn't printed every few seconds
-        self.posted: set[str] = set()  # log batches already posted in the log channel
+        self.posted: set[str] = set()
+        self.missing: dict[int, float] = {}  # log numbers not written yet: when first seen missing  # log batches already posted in the log channel
         super().__init__()
 
     async def cog_load(self):
@@ -1019,36 +1044,69 @@ class Activity(commands.GroupCog, group_name="activity", group_description="Staf
             f"Updated: {read} staff, {copied} new log entries. {self.sheet.url}{note}", ephemeral=True)
 
     # ---------------- background jobs
+    async def copy_entry(self, key: str, value: dict | None, channel) -> int:
+        """one log entry to the log channel and the sheet, then deleted in Roblox. Returns how many events."""
+        events = (value or {}).get("events") or []
+        debug(f"log: {key} has {len(events)} events: " + ", ".join(f"{e.get('name')} {e.get('e')}" for e in events[:10]))
+        if events:
+            if channel is not None and key not in self.posted:
+                await self.post_events(channel, events)
+                debug(f"log: posted {key} in #{getattr(channel, 'name', channel)}")
+                self.posted.add(key)  # so a retry after a sheet error doesn't post it again
+            if self.sheet.enabled:
+                await self.sheet.append(log_rows(events))  # if this fails the entry stays and is tried again
+        await self.store.delete(LOG_STORE, key)
+        self.posted.discard(key)
+        return len(events)
+
     async def copy_log_once(self) -> int:
         """copy new events from the game to the sheet and the log channel, then delete them in Roblox"""
-        keys = sorted(await self.store.keys(LOG_STORE, "batch_"), key=lambda k: (int(k.split("_")[1]) if k.split("_")[1].isdigit() else 0, k))
         channel = self.bot.get_channel(LOG_CHANNEL_ID) if LOG_CHANNEL_ID else None
         if LOG_CHANNEL_ID and channel is None:
             debug(f"log channel {LOG_CHANNEL_ID} not found (wrong ID, or the bot can't see it)")
-        debug(f"log: {len(keys)} batches waiting" + (f": {keys[:10]}" if keys else ""))
-        if not self.sheet.enabled and channel is None:
-            # nowhere to copy to: just tidy up old ones so they don't pile up
-            cutoff = time.time() - OLD_LOG_DAYS * 86400
-            for k in keys:
-                part = k.split("_")[1]
-                if part.isdigit() and int(part) < cutoff:
-                    await self.store.delete(LOG_STORE, k)
-            return 0
+        keep = self.sheet.enabled or channel is not None
         copied = 0
+
+        # numbered entries: log_<last read + 1> up to log_<counter>
+        newest = int(((await self.store.get(LOG_STORE, "counter")) or {}).get("n", 0))
+        last = int(self.data.get("log_read", 0))
+        if last > newest:  # the counter was reset
+            last = 0
+        debug(f"log: counter is at {newest}, read up to {last}")
+        for n in range(last + 1, newest + 1):
+            key = f"log_{n}"
+            value = await self.store.get(LOG_STORE, key)
+            if value is None:
+                # a server took this number but hasn't written it yet; skip it once it's clearly not coming
+                first = self.missing.setdefault(n, time.monotonic())
+                if time.monotonic() - first < 120:
+                    debug(f"log: {key} not written yet, waiting for it")
+                    break
+                debug(f"log: {key} never arrived, skipping it")
+            elif keep:
+                copied += await self.copy_entry(key, value, channel)
+            else:
+                await self.store.delete(LOG_STORE, key)
+            self.missing.pop(n, None)
+            self.data["log_read"] = n
+            self.save()
+
+        # entries from servers still running the old game script (batch_<time>_<server>_<n>)
+        try:
+            keys = sorted(await self.store.keys(LOG_STORE, "batch_"),
+                          key=lambda k: (int(k.split("_")[1]) if k.split("_")[1].isdigit() else 0, k))
+        except roblox.ERRORS as e:
+            debug(f"log: searching for old batch_ entries failed ({describe(e)})")
+            keys = []
+        if keys:
+            debug(f"log: {len(keys)} old batch_ entries waiting")
         for key, value in await self.store.get_many(LOG_STORE, keys):
-            events = (value or {}).get("events") or []
-            debug(f"log: {key} has {len(events)} events: "
-                  + ", ".join(f"{e.get('name')} {e.get('e')}" for e in events[:10]))
-            if events:
-                if channel is not None and key not in self.posted:
-                    await self.post_events(channel, events)
-                    debug(f"log: posted {key} in #{getattr(channel, 'name', channel)}")
-                    self.posted.add(key)  # so a retry after a sheet error doesn't post it again
-                if self.sheet.enabled:
-                    await self.sheet.append(log_rows(events))  # if this fails the batch stays and is tried again
-            await self.store.delete(LOG_STORE, key)
-            self.posted.discard(key)
-            copied += len(events)
+            if keep:
+                copied += await self.copy_entry(key, value, channel)
+            else:
+                part = key.split("_")[1]
+                if part.isdigit() and int(part) < time.time() - OLD_LOG_DAYS * 86400:
+                    await self.store.delete(LOG_STORE, key)
         return copied
 
     async def post_events(self, channel, events: list[dict]):
