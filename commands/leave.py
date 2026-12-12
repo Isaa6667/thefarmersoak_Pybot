@@ -12,9 +12,7 @@ Saved in loa_data.json.
 """
 import asyncio
 import os
-import re
-from datetime import date as Date, datetime, timedelta
-from zoneinfo import ZoneInfo
+from datetime import date as Date
 
 import discord
 from discord import app_commands
@@ -22,13 +20,13 @@ from discord.ext import commands, tasks
 
 import jsonfile
 import perms
+from dates import parse_date, today
 
 CHANNEL_ID = int(os.getenv("LOA_CHANNEL_ID", "0"))
 ROLE_ID = int(os.getenv("LOA_ROLE_ID", "0"))
 DATA_FILE = "loa_data.json"
 MAX_DAYS = 90
 FOOTER = "The Farmers Oak | Leave"
-UK = ZoneInfo("Europe/London")
 
 COLOURS = {
     "pending": discord.Colour(0xD69628),
@@ -43,37 +41,6 @@ lock = asyncio.Lock()
 
 def load():
     return jsonfile.load(DATA_FILE, {"next": 1, "items": {}})
-
-
-def today() -> Date:
-    return datetime.now(UK).date()
-
-
-def parse_date(text: str) -> Date | None:
-    """today, tomorrow, 24/12, 24/12/2026 or 2026-12-24"""
-    t = text.strip().lower()
-    if t == "today":
-        return today()
-    if t == "tomorrow":
-        return today() + timedelta(days=1)
-    try:
-        return Date.fromisoformat(t)
-    except ValueError:
-        pass
-    m = re.fullmatch(r"(\d{1,2})[/.-](\d{1,2})(?:[/.-](\d{2,4}))?", t)
-    if not m:
-        return None
-    day, month = int(m[1]), int(m[2])
-    year = int(m[3]) if m[3] else today().year
-    if year < 100:
-        year += 2000
-    try:
-        d = Date(year, month, day)
-    except ValueError:
-        return None
-    if not m[3] and d < today():  # "03/01" typed in December means next year
-        d = d.replace(year=d.year + 1)
-    return d
 
 
 def nice(day: str) -> str:

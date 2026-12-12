@@ -9,7 +9,7 @@ FOOTER = "The Farmers Oak"
 # key: (label, what it covers)
 CATEGORIES = {
     "bookings": ("Bookings", "Booking tables and looking after reservations."),
-    "staff": ("Staff", "Leave of absence and staff documents."),
+    "staff": ("Staff", "Shift announcements, leave of absence and staff documents."),
     "training": ("Training", "The staff quiz, the manual and training cohorts."),
     "moderation": ("Moderation", "Warnings, timeouts, kicks, bans and case logs."),
     "general": ("General", "Suggestions, bot status and this list."),
@@ -21,6 +21,7 @@ CATEGORIES = {
 BY_NAME = {
     "book": "bookings",
     "bookings": "bookings",
+    "shift": "staff",
     "loa": "staff",
     "documents": "staff",
     "training": "training",

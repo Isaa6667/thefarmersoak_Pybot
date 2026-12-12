@@ -18,6 +18,7 @@ NEEDS = {
     "bookings": ["ROBLOX_API_KEY", "BOOKINGS_CHANNEL_ID"],
     "suggestions": ["SUGGESTIONS_CHANNEL_ID"],
     "leave": ["LOA_CHANNEL_ID"],
+    "shifts": ["SHIFT_CHANNEL_ID"],
 }
 
 
