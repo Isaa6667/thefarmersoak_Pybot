@@ -11,8 +11,10 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
+import perms
 
-REVIEW_CHANNEL_ID = 1568717370149830877
+
+REVIEW_CHANNEL_ID = int(os.getenv("QUIZ_REVIEW_CHANNEL_ID", "0"))
 EMBED_COLOUR = discord.Colour(0x355E3B)
 DATA_FILE = Path("quiz_data.json")
 
@@ -102,27 +104,6 @@ def make_embed(title, description):
     )
 
 
-def is_management():
-    async def predicate(interaction: discord.Interaction):
-        role_id = int(os.getenv("MANAGEMENT_ROLE_ID", "0"))
-
-        if not role_id:
-            raise app_commands.CheckFailure(
-                "MANAGEMENT_ROLE_ID has not been configured."
-            )
-
-        user_roles = getattr(interaction.user, "roles", [])
-
-        if not any(role.id == role_id for role in user_roles):
-            raise app_commands.CheckFailure(
-                "Only Management can use this command."
-            )
-
-        return True
-
-    return app_commands.check(predicate)
-
-
 def create_attempt(user: discord.User):
     data = load_data()
 
@@ -162,13 +143,7 @@ class QuizReviewView(discord.ui.View):
         super().__init__(timeout=None)
 
     async def interaction_check(self, interaction):
-        role_id = int(os.getenv("MANAGEMENT_ROLE_ID", "0"))
-
-        user_roles = getattr(interaction.user, "roles", [])
-
-        if not role_id or not any(
-            role.id == role_id for role in user_roles
-        ):
+        if not perms.is_management(interaction.user):
             await interaction.response.send_message(
                 "Only Management can mark quizzes.",
                 ephemeral=True
@@ -553,7 +528,7 @@ class TrainingQuiz(commands.Cog):
         name="quizembed",
         description="Post the public staff training quiz embed"
     )
-    @is_management()
+    @perms.management_only()
     async def quizembed(self, interaction: discord.Interaction):
 
         embed = make_embed(
@@ -581,7 +556,7 @@ class TrainingQuiz(commands.Cog):
         )
 
         await interaction.followup.send(
-            "Training quiz embed posted successfully.",
+            "Quiz panel posted.",
             ephemeral=True
         )
 
@@ -592,7 +567,7 @@ class TrainingQuiz(commands.Cog):
     @app_commands.describe(
         users="Enter Discord mentions separated by spaces or commas"
     )
-    @is_management()
+    @perms.management_only()
     async def quiz(
         self,
         interaction: discord.Interaction,
@@ -676,7 +651,7 @@ class TrainingQuiz(commands.Cog):
     @app_commands.describe(
         user="The staff member whose results you want to view"
     )
-    @is_management()
+    @perms.management_only()
     async def quizresults(
         self,
         interaction: discord.Interaction,

@@ -8,12 +8,13 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
+import perms
+
 # ---------------------------------------------------------------------------
 # Config
 # ---------------------------------------------------------------------------
-MOD_ROLE_ID = 1579980133257711816          # Role allowed to use moderation commands
 DATA_FILE = Path("moderation_data.json")    # Warnings + case history
-LOG_CHANNEL_ID = int(os.getenv("MOD_LOG_CHANNEL_ID", "1559097878545305641"))  # Mod log channel
+LOG_CHANNEL_ID = int(os.getenv("MOD_LOG_CHANNEL_ID", "0"))  # Mod log channel
 
 EMBED_COLOUR = discord.Colour(0x355E3B)
 FOOTER = "The Farmers Oak | Moderation"
@@ -117,14 +118,6 @@ def format_duration(delta: timedelta) -> str:
     return ", ".join(parts) or "0 seconds"
 
 
-def is_moderator():
-    async def predicate(interaction: discord.Interaction) -> bool:
-        if not isinstance(interaction.user, discord.Member):
-            raise app_commands.CheckFailure("This command can only be used in a server.")
-        if any(role.id == MOD_ROLE_ID for role in interaction.user.roles):
-            return True
-        raise app_commands.CheckFailure("You need the moderation role to use this command.")
-    return app_commands.check(predicate)
 
 
 def hierarchy_error(interaction: discord.Interaction, target: discord.Member) -> str | None:
@@ -184,7 +177,7 @@ def action_embed(action: str, user: discord.abc.User, moderator: discord.abc.Use
     if dm_sent is not None:
         embed.add_field(
             name="DM",
-            value="✅ User was notified" if dm_sent else "❌ Couldn't DM user (DMs closed)",
+            value="Sent to the user" if dm_sent else "Couldn't DM them, their DMs are closed",
             inline=False,
         )
     embed.set_thumbnail(url=user.display_avatar.url)
@@ -225,7 +218,7 @@ class Moderation(commands.Cog):
     @app_commands.command(name="warn", description="Warn a member and DM them")
     @app_commands.describe(member="Member to warn", reason="Reason for the warning")
     @app_commands.guild_only()
-    @is_moderator()
+    @perms.mod_only()
     async def warn(self, interaction: discord.Interaction, member: discord.Member, reason: str):
         if err := hierarchy_error(interaction, member):
             return await interaction.response.send_message(err, ephemeral=True)
@@ -242,7 +235,7 @@ class Moderation(commands.Cog):
     @app_commands.command(name="warnings", description="View a member's warnings")
     @app_commands.describe(member="Member to check")
     @app_commands.guild_only()
-    @is_moderator()
+    @perms.mod_only()
     async def warnings(self, interaction: discord.Interaction, member: discord.User):
         warns = get_warnings(interaction.guild.id, member.id)
         embed = discord.Embed(
@@ -254,7 +247,7 @@ class Moderation(commands.Cog):
         embed.set_footer(text=FOOTER)
 
         if not warns:
-            embed.description = "✅ This user has no warnings."
+            embed.description = "No warnings on record."
         else:
             embed.description = f"**Total:** {len(warns)}"
             for w in warns[-25:]:  # embed field limit
@@ -273,7 +266,7 @@ class Moderation(commands.Cog):
     @app_commands.describe(member="Member the warning belongs to", warning_id="Warning ID (shown in /warnings)",
                            reason="Why it's being removed")
     @app_commands.guild_only()
-    @is_moderator()
+    @perms.mod_only()
     async def removewarning(self, interaction: discord.Interaction, member: discord.User,
                             warning_id: int, reason: str = "No reason provided"):
         data = load_data()
@@ -304,7 +297,7 @@ class Moderation(commands.Cog):
     @app_commands.command(name="clearwarnings", description="Remove all warnings from a member")
     @app_commands.describe(member="Member to clear", reason="Why they're being cleared")
     @app_commands.guild_only()
-    @is_moderator()
+    @perms.mod_only()
     async def clearwarnings(self, interaction: discord.Interaction, member: discord.User,
                             reason: str = "No reason provided"):
         data = load_data()
@@ -324,7 +317,7 @@ class Moderation(commands.Cog):
     @app_commands.describe(member="Member to timeout", duration="e.g. 10m, 2h, 1d, 1d12h (max 28d)",
                            reason="Reason for the timeout")
     @app_commands.guild_only()
-    @is_moderator()
+    @perms.mod_only()
     async def timeout(self, interaction: discord.Interaction, member: discord.Member,
                       duration: str, reason: str = "No reason provided"):
         if err := hierarchy_error(interaction, member):
@@ -354,7 +347,7 @@ class Moderation(commands.Cog):
     @app_commands.command(name="untimeout", description="Remove a member's timeout")
     @app_commands.describe(member="Member to untimeout", reason="Reason")
     @app_commands.guild_only()
-    @is_moderator()
+    @perms.mod_only()
     async def untimeout(self, interaction: discord.Interaction, member: discord.Member,
                         reason: str = "No reason provided"):
         if not member.is_timed_out():
@@ -376,7 +369,7 @@ class Moderation(commands.Cog):
     @app_commands.command(name="kick", description="Kick a member from the server")
     @app_commands.describe(member="Member to kick", reason="Reason for the kick")
     @app_commands.guild_only()
-    @is_moderator()
+    @perms.mod_only()
     async def kick(self, interaction: discord.Interaction, member: discord.Member,
                    reason: str = "No reason provided"):
         if err := hierarchy_error(interaction, member):
@@ -404,7 +397,7 @@ class Moderation(commands.Cog):
         app_commands.Choice(name="Last 7 days", value=604800),
     ])
     @app_commands.guild_only()
-    @is_moderator()
+    @perms.mod_only()
     async def ban(self, interaction: discord.Interaction, user: discord.User,
                   reason: str = "No reason provided", delete_messages: int = 0):
         member = interaction.guild.get_member(user.id)
@@ -431,7 +424,7 @@ class Moderation(commands.Cog):
     @app_commands.command(name="unban", description="Unban a user by their ID")
     @app_commands.describe(user_id="The user's Discord ID", reason="Reason for the unban")
     @app_commands.guild_only()
-    @is_moderator()
+    @perms.mod_only()
     async def unban(self, interaction: discord.Interaction, user_id: str, reason: str = "No reason provided"):
         if not user_id.isdigit():
             return await interaction.response.send_message("That's not a valid user ID.", ephemeral=True)
@@ -451,7 +444,7 @@ class Moderation(commands.Cog):
     @app_commands.command(name="case", description="Look up a moderation case")
     @app_commands.describe(case_id="Case number")
     @app_commands.guild_only()
-    @is_moderator()
+    @perms.mod_only()
     async def case(self, interaction: discord.Interaction, case_id: int):
         case = next((c for c in load_data()["cases"]
                      if c["case"] == case_id and c["guild_id"] == interaction.guild.id), None)
@@ -473,7 +466,7 @@ class Moderation(commands.Cog):
     @app_commands.command(name="modlogs", description="View every moderation action taken on a user")
     @app_commands.describe(member="User to look up")
     @app_commands.guild_only()
-    @is_moderator()
+    @perms.mod_only()
     async def modlogs(self, interaction: discord.Interaction, member: discord.User):
         cases = [c for c in load_data()["cases"]
                  if c["user_id"] == member.id and c["guild_id"] == interaction.guild.id]
@@ -481,7 +474,7 @@ class Moderation(commands.Cog):
         embed.set_thumbnail(url=member.display_avatar.url)
         embed.set_footer(text=FOOTER)
         if not cases:
-            embed.description = "✅ No moderation history."
+            embed.description = "Nothing on record for this user."
         else:
             lines = []
             for c in reversed(cases[-20:]):
@@ -490,15 +483,6 @@ class Moderation(commands.Cog):
             embed.description = f"**Total actions:** {len(cases)}\n\n" + "\n".join(lines)
         await interaction.response.send_message(embed=embed, ephemeral=True)
 
-    # ---------------- Error handling ----------------
-    async def cog_app_command_error(self, interaction: discord.Interaction, error: app_commands.AppCommandError):
-        msg = str(error) if isinstance(error, app_commands.CheckFailure) else "Something went wrong running that command."
-        if not isinstance(error, app_commands.CheckFailure):
-            print(f"[moderation] {type(error).__name__}: {error}")
-        if interaction.response.is_done():
-            await interaction.followup.send(msg, ephemeral=True)
-        else:
-            await interaction.response.send_message(msg, ephemeral=True)
 
 
 async def setup(bot: commands.Bot):
