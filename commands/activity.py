@@ -398,6 +398,7 @@ async def draw(fn, *args) -> discord.File | None:
 class ActivityStore:
     def __init__(self):
         self.cache: list[dict] = []
+        self.last_read = (0, 0)  # (staff keys listed, records read) last time, for /activity sheet and the console
         self.cached_at = 0.0
         self.lock = asyncio.Lock()
 
@@ -425,6 +426,11 @@ class ActivityStore:
         if not data or data.get("state") == "DELETED":
             return None
         value = data.get("value")
+        if isinstance(value, str):  # some replies carry the value as a JSON string
+            try:
+                value = json.loads(value)
+            except ValueError:
+                return None
         return value if isinstance(value, dict) else None
 
     async def delete(self, store: str, key: str):
@@ -443,9 +449,11 @@ class ActivityStore:
         async with self.lock:
             if not fresh and self.cache and time.monotonic() - self.cached_at < 60:
                 return self.cache
-            found = await self.get_many(STORE, await self.keys(STORE, "u_"))
+            keys = await self.keys(STORE, "u_")
+            found = await self.get_many(STORE, keys)
             self.cache = [v for _, v in found if v and v.get("userId")]
             self.cached_at = time.monotonic()
+            self.last_read = (len(keys), len(self.cache))
             return self.cache
 
     async def live(self) -> list[dict]:
@@ -957,7 +965,16 @@ class Activity(commands.GroupCog, group_name="activity", group_description="Staf
             await interaction.followup.send(f"Couldn't update the sheet: {sheet_problem(e)}", ephemeral=True)
             return
         self.sheet_error = ""
-        await interaction.followup.send(f"Updated, with {copied} new log entries. {self.sheet.url}", ephemeral=True)
+        listed, read = self.store.last_read
+        note = ""
+        if listed == 0:
+            note = ("\n⚠️ Roblox returned **no staff records** for universe "
+                    f"`{roblox.UNIVERSE_ID}`, data store `{STORE}`. Check ROBLOX_UNIVERSE_ID is the game's universe ID "
+                    "(10774935156) and that ROBLOX_API_KEY's data store permission covers this data store.")
+        elif read < listed:
+            note = f"\n⚠️ {listed - read} of {listed} staff records couldn't be read."
+        await interaction.followup.send(
+            f"Updated: {read} staff, {copied} new log entries. {self.sheet.url}{note}", ephemeral=True)
 
     # ---------------- background jobs
     async def copy_log_once(self) -> int:
@@ -999,8 +1016,22 @@ class Activity(commands.GroupCog, group_name="activity", group_description="Staf
             except discord.HTTPException as err:
                 print(f"[activity] couldn't post to the log channel: {err}")
 
+    def report_read(self, batches: int | None = None):
+        """print what was read from Roblox when it changes, so an empty sheet has an explanation"""
+        listed, read = self.store.last_read
+        summary = (listed, read)
+        if summary != getattr(self, "_last_summary", None):
+            self._last_summary = summary
+            where = f"universe {roblox.UNIVERSE_ID}, data store {STORE}"
+            if listed == 0:
+                print(f"[activity] Roblox returned no staff records ({where}). Staff appear after they've been "
+                      "on the Staff team in game; if they have, check ROBLOX_UNIVERSE_ID and the API key's data store access.")
+            else:
+                print(f"[activity] read {read} of {listed} staff records from Roblox ({where}).")
+
     async def write_sheet(self):
         await self.sheet.refresh(await self.store.staff(fresh=True))
+        self.report_read()
         self.sheet_dirty = False
         self.sheet_written = time.monotonic()
         self.data["sheet_refreshed"] = time.time()
