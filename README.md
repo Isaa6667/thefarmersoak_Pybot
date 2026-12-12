@@ -249,7 +249,7 @@ Every command is for staff and draws a chart. `period` can be today, 7, 30 or 90
 | `/activity rank <rank> [period]` | Everyone on one rank |
 | `/activity leaderboard [period] [measure]` | Top 15 by time in game, time on duty or shifts |
 | `/activity heatmap [period] [member] [roblox]` | When staff are on, by weekday and hour |
-| `/activity live` | Who's on the Staff team in game right now, and who's on duty |
+| `/activity live` | Staff in game right now: on duty, on the Staff team but off duty, or not on the team (not counted) |
 | `/activity inactive [days]` | Staff not in game for a while (7 days by default) |
 | `/activity sheet` | Management: the Google Sheet link, and update it now |
 
@@ -259,8 +259,9 @@ Every Monday at 09:00 the week's overview and ranks go to `ACTIVITY_CHANNEL_ID`,
 
 ### The Google Sheet
 
-Every minute the bot copies new log entries from the game to a Google Sheet, and every 15 minutes it
-rewrites the summary tabs. The sheet gets four tabs:
+The sheet updates as things happen: the game sends each change within a few seconds, the bot checks every
+10 seconds, adds new entries to the Log tab and rewrites the summary tabs straight away (at most every
+30 seconds, and every 5 minutes anyway so hours keep counting up). The sheet gets four tabs:
 
 - **Log**: every time someone joins or leaves the Staff team or goes on or off duty, with the time, rank and how long the session or shift lasted
 - **Staff**: one row per person: rank, first and last seen, hours, duty and shifts for 7 days, 30 days and all time

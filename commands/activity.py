@@ -12,12 +12,14 @@ This reads it through Open Cloud.
 /activity rank <rank> [period]                  everyone on one rank, with a chart
 /activity leaderboard [period] [measure]        top 15 by time in game, time on duty or shifts, with a chart
 /activity heatmap [period] [member] [roblox]    when staff are on, by weekday and hour
-/activity live                                  who's in game right now and who's on duty
+/activity live                                  staff in game right now: on duty, on the Staff team, or neither
 /activity inactive [days]                       staff who haven't been in game for a while
 /activity sheet                                 (Management) the Google Sheet link, and update it now
 
 Every Monday at 09:00 the week's overview and ranks are posted in ACTIVITY_CHANNEL_ID.
 Joins, leaves and duty changes can also be posted as they happen in ACTIVITY_LOG_CHANNEL_ID.
+The game writes changes within a few seconds; the bot checks every SYNC_EVERY seconds and updates the
+Google Sheet (every tab) as soon as something has changed.
 
 Google Sheets (optional): make a Google Cloud service account, download its JSON key, share the
 spreadsheet with the service account's email as an Editor, then set GOOGLE_SERVICE_ACCOUNT_FILE and
@@ -70,6 +72,8 @@ DUTY_COLOUR = "#E3B23C"   # time on duty
 CHART_BG = "#2B2D31"      # Discord's dark grey, so charts sit nicely in embeds
 CHART_TEXT = "#DBDEE1"
 LIVE_STALE = 180          # seconds: a server's live list older than this is ignored
+SYNC_EVERY = 10          # seconds between checks for new activity from the game
+SHEET_GAP = 30           # the summary tabs are rewritten at most this often (Google limits writes)
 OLD_LOG_DAYS = 14         # log batches nobody copied are deleted after this long
 WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
 
@@ -448,6 +452,7 @@ class ActivityStore:
         for _, v in await self.get_many(STORE, await self.keys(STORE, "live_")):
             if v and now - v.get("updated", 0) < LIVE_STALE:
                 for p in v.get("players") or []:
+                    p.setdefault("team", True)  # lists from before team was added only had people on the team
                     players[p.get("id")] = p
         return sorted(players.values(), key=lambda p: (-p.get("rank", 0), p.get("name", "").lower()))
 
@@ -586,8 +591,9 @@ def overview_embed(records: list[dict], period: str, live: list[dict] | None = N
     if top:
         e.add_field(name="Most active", value="\n".join(top), inline=False)
     if live is not None:
-        on = [p for p in live if p.get("duty")]
-        e.add_field(name="Right now", value=f"{len(live)} on the Staff team, {len(on)} on duty", inline=False)
+        team = [p for p in live if p.get("team")]
+        on = [p for p in team if p.get("duty")]
+        e.add_field(name="Right now", value=f"{len(live)} staff in game, {len(team)} on the Staff team, {len(on)} on duty", inline=False)
     return e, t
 
 
@@ -614,6 +620,8 @@ class Activity(commands.GroupCog, group_name="activity", group_description="Staf
         self.store = ActivityStore()
         self.sheet = Sheet()
         self.data = jsonfile.load(DATA_FILE, {"last_report": "", "sheet_refreshed": 0})
+        self.sheet_dirty = True   # the summary tabs need rewriting (also once when the bot starts)
+        self.sheet_written = 0.0  # time.monotonic() of the last rewrite
         super().__init__()
 
     async def cog_load(self):
@@ -830,22 +838,28 @@ class Activity(commands.GroupCog, group_name="activity", group_description="Staf
         chart = await draw(chart_heatmap, f"{who}: hours by weekday and time", heat)
         await self.send(interaction, e, chart)
 
-    @app_commands.command(name="live", description="Who's on the Staff team in game right now, and who's on duty")
+    @app_commands.command(name="live", description="Staff in game right now: on duty, on the Staff team, or neither")
     @perms.staff_only()
     async def live(self, interaction: discord.Interaction):
         await interaction.response.defer()
         players = await self.store.live()
-        e = base_embed("In game right now")
+        e = base_embed("Staff in game right now")
         if not players:
-            e.description = "Nobody is on the Staff team in game at the moment."
-        else:
-            on = [p for p in players if p.get("duty")]
-            off = [p for p in players if not p.get("duty")]
-            e.description = f"**{len(players)}** on the Staff team, **{len(on)}** on duty"
-            if on:
-                e.add_field(name="On duty", value="\n".join(f"🟢 **{p['name']}** ({p.get('role')})" for p in on)[:1024], inline=False)
-            if off:
-                e.add_field(name="Off duty", value="\n".join(f"⚪ {p['name']} ({p.get('role')})" for p in off)[:1024], inline=False)
+            e.description = ("No staff are in game at the moment.\n"
+                             "-# Staff show up a few seconds after they join. Only rank 30+ in the Roblox group count.")
+            await interaction.followup.send(embed=e)
+            return
+        groups = (
+            ("On duty", "🟢", [p for p in players if p.get("team") and p.get("duty")]),
+            ("On the Staff team, off duty", "🟡", [p for p in players if p.get("team") and not p.get("duty")]),
+            ("In game, not on the Staff team (not counted)", "⚪", [p for p in players if not p.get("team")]),
+        )
+        e.description = (f"**{len(players)}** staff in game, **{len(groups[0][2]) + len(groups[1][2])}** on the Staff team, "
+                         f"**{len(groups[0][2])}** on duty")
+        for name, icon, people in groups:
+            if people:
+                e.add_field(name=f"{name} ({len(people)})",
+                            value="\n".join(f"{icon} **{p['name']}** ({p.get('role')})" for p in people)[:1024], inline=False)
         await interaction.followup.send(embed=e)
 
     @app_commands.command(name="inactive", description="Staff who haven't been in game for a while")
@@ -875,9 +889,7 @@ class Activity(commands.GroupCog, group_name="activity", group_description="Staf
             return
         await interaction.response.defer(ephemeral=True)
         copied = await self.copy_log_once()
-        await self.sheet.refresh(await self.store.staff(fresh=True))
-        self.data["sheet_refreshed"] = time.time()
-        self.save()
+        await self.write_sheet()
         await interaction.followup.send(f"Updated, with {copied} new log entries. {self.sheet.url}", ephemeral=True)
 
     # ---------------- background jobs
@@ -918,21 +930,32 @@ class Activity(commands.GroupCog, group_name="activity", group_description="Staf
             except discord.HTTPException as err:
                 print(f"[activity] couldn't post to the log channel: {err}")
 
-    @tasks.loop(seconds=60)
-    async def copy_log(self):
-        try:
-            await self.copy_log_once()
-        except Exception as e:  # keep the loop alive; it tries again in a minute
-            print(f"[activity] copying the log failed: {e}")
+    async def write_sheet(self):
+        await self.sheet.refresh(await self.store.staff(fresh=True))
+        self.sheet_dirty = False
+        self.sheet_written = time.monotonic()
+        self.data["sheet_refreshed"] = time.time()
+        self.save()
 
-    @tasks.loop(minutes=15)
-    async def refresh_sheet(self):
+    @tasks.loop(seconds=SYNC_EVERY)
+    async def copy_log(self):
+        """every few seconds: copy anything new from the game, and rewrite the sheet's tabs if it changed"""
         try:
-            await self.sheet.refresh(await self.store.staff(fresh=True))
-            self.data["sheet_refreshed"] = time.time()
-            self.save()
-        except Exception as e:
-            print(f"[activity] updating the sheet failed: {e}")
+            if await self.copy_log_once():
+                self.sheet_dirty = True
+        except Exception as e:  # keep the loop alive; it tries again in a few seconds
+            print(f"[activity] copying the log failed: {e}")
+        if self.sheet.enabled and self.sheet_dirty and time.monotonic() - self.sheet_written >= SHEET_GAP:
+            try:
+                await self.write_sheet()
+            except Exception as e:
+                self.sheet_written = time.monotonic()  # wait SHEET_GAP before trying again
+                print(f"[activity] updating the sheet failed: {e}")
+
+    @tasks.loop(minutes=5)
+    async def refresh_sheet(self):
+        """time on the team keeps adding up between events, so the tabs are also rewritten every 5 minutes"""
+        self.sheet_dirty = True
 
     @tasks.loop(minutes=10)
     async def weekly_report(self):
