@@ -531,6 +531,10 @@ def describe(err: Exception) -> str:
 def sheet_problem(err: Exception) -> str:
     """what went wrong with the Google Sheet, in words someone can act on"""
     name = type(err).__name__
+    cause = err.__cause__
+    if isinstance(err, PermissionError) and gspread and isinstance(cause, gspread.exceptions.APIError):
+        # gspread turns Google's 403 into a bare PermissionError: use Google's own answer instead
+        return sheet_problem(cause)
     if isinstance(err, FileNotFoundError):
         return (f"can't find the key file '{SERVICE_ACCOUNT_FILE}'. Put the service account's JSON key next to bot.py "
                 "with that name (or set GOOGLE_SERVICE_ACCOUNT_FILE to where it is).")
@@ -546,7 +550,8 @@ def sheet_problem(err: Exception) -> str:
         if code == 403 and ("has not been used" in detail or "is disabled" in detail):
             return "the Google Sheets API is switched off. Turn it on for the project in Google Cloud (APIs & Services > Library)."
         if code == 403:
-            return f"Google said no ({detail}). Share the sheet with {service_email()} as an Editor."
+            return (f"Google said no ({detail}). Check the Google Sheets API is on for the key's project, and that "
+                    f"the sheet is shared with {service_email()} as an Editor.")
         if code == 429:
             return "Google's write limit was hit. It'll try again shortly."
         return f"Google said {code}: {detail}"
