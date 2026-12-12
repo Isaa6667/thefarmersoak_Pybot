@@ -1,0 +1,972 @@
+"""
+Staff activity from the game, with charts and a Google Sheet. Staff only.
+
+The game (ServerScriptService.ActivityTracker) counts someone only while they are group rank 30 and up
+AND on the Staff team. It saves how long they're on the team and on duty each day and hour, plus a log of
+joining and leaving the Staff team and going on / off duty.
+This reads it through Open Cloud.
+
+/activity profile [member] [roblox] [period]    one person: hours, duty, shifts, sessions, with a daily chart
+/activity overview [period]                     everyone together: totals, busiest days and hours, with charts
+/activity ranks [period]                        every group rank side by side, with a chart
+/activity rank <rank> [period]                  everyone on one rank, with a chart
+/activity leaderboard [period] [measure]        top 15 by time in game, time on duty or shifts, with a chart
+/activity heatmap [period] [member] [roblox]    when staff are on, by weekday and hour
+/activity live                                  who's in game right now and who's on duty
+/activity inactive [days]                       staff who haven't been in game for a while
+/activity sheet                                 (Management) the Google Sheet link, and update it now
+
+Every Monday at 09:00 the week's overview and ranks are posted in ACTIVITY_CHANNEL_ID.
+Joins, leaves and duty changes can also be posted as they happen in ACTIVITY_LOG_CHANNEL_ID.
+
+Google Sheets (optional): make a Google Cloud service account, download its JSON key, share the
+spreadsheet with the service account's email as an Editor, then set GOOGLE_SERVICE_ACCOUNT_FILE and
+ACTIVITY_SHEET_ID. The bot fills four tabs: Log (every event), Staff, Daily and Ranks.
+
+ROBLOX_API_KEY needs universe-datastores.objects:list, :read and :delete on the two activity data stores.
+"""
+import asyncio
+import io
+import os
+import time
+from collections import defaultdict
+from datetime import date as Date, datetime, timedelta
+from urllib.parse import quote
+
+import discord
+from discord import app_commands
+from discord.ext import commands, tasks
+
+import dates
+import jsonfile
+import perms
+import roblox
+import settings
+
+try:  # charts are optional: without matplotlib the commands still work, just without pictures
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+except ImportError:
+    plt = None
+
+try:
+    import gspread
+except ImportError:
+    gspread = None
+
+STORE = os.getenv("ACTIVITY_DATASTORE", "FarmersOakActivity_v1")
+LOG_STORE = os.getenv("ACTIVITY_LOG_DATASTORE", "FarmersOakActivityLog_v1")
+REPORT_CHANNEL_ID = settings.number("ACTIVITY_CHANNEL_ID")
+LOG_CHANNEL_ID = settings.number("ACTIVITY_LOG_CHANNEL_ID")
+SHEET_ID = os.getenv("ACTIVITY_SHEET_ID", "").strip()
+SERVICE_ACCOUNT_FILE = os.getenv("GOOGLE_SERVICE_ACCOUNT_FILE", "").strip()
+DATA_FILE = "activity_data.json"
+
+COLOUR = discord.Colour(0x355E3B)
+FOOTER = "The Farmers Oak | Activity"
+GAME_COLOUR = "#4C9A5B"   # time in game
+DUTY_COLOUR = "#E3B23C"   # time on duty
+CHART_BG = "#2B2D31"      # Discord's dark grey, so charts sit nicely in embeds
+CHART_TEXT = "#DBDEE1"
+LIVE_STALE = 180          # seconds: a server's live list older than this is ignored
+OLD_LOG_DAYS = 14         # log batches nobody copied are deleted after this long
+WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+
+PERIODS = {
+    "today": ("Today", 1),
+    "7d": ("Last 7 days", 7),
+    "30d": ("Last 30 days", 30),
+    "90d": ("Last 90 days", 90),
+    "all": ("All time", None),
+}
+PERIOD_CHOICES = [app_commands.Choice(name=label, value=key) for key, (label, _) in PERIODS.items()]
+MEASURES = {"game": "Time in game", "duty": "Time on duty", "shifts": "Shifts"}
+MEASURE_CHOICES = [app_commands.Choice(name=label, value=key) for key, label in MEASURES.items()]
+
+
+# ---------------------------------------------------------------- numbers and words
+def hm(secs: float) -> str:
+    """5400 -> 1h 30m"""
+    mins = int(round((secs or 0) / 60))
+    h, m = divmod(mins, 60)
+    return f"{h}h {m:02d}m" if h else f"{m}m"
+
+
+def hours(secs: float) -> float:
+    return round((secs or 0) / 3600, 2)
+
+
+def start_of(period: str) -> str | None:
+    """the first UK date in a period, as YYYY-MM-DD (None = all time)"""
+    days = PERIODS.get(period, PERIODS["7d"])[1]
+    return None if days is None else (dates.today() - timedelta(days=days - 1)).isoformat()
+
+
+def period_label(period: str) -> str:
+    return PERIODS.get(period, PERIODS["7d"])[0]
+
+
+def day_list(period: str, records: list[dict]) -> list[str]:
+    """every date in the period, oldest first (all time = from the first day anyone has)"""
+    first = start_of(period)
+    if first is None:
+        seen = [d for r in records for d in (r.get("days") or {})]
+        first = min(seen) if seen else dates.today().isoformat()
+    d, end, out = Date.fromisoformat(first), dates.today(), []
+    while d <= end:
+        out.append(d.isoformat())
+        d += timedelta(days=1)
+    return out
+
+
+def when(ts: float | None) -> str:
+    return f"<t:{int(ts)}:R>" if ts else "never"
+
+
+# ---------------------------------------------------------------- stats (plain functions, easy to test)
+def person(rec: dict, period: str) -> dict:
+    """one person's numbers for a period"""
+    first = start_of(period)
+    days = rec.get("days") or {}
+    picked = {d: b for d, b in days.items() if first is None or d >= first}
+    out = {
+        "game": sum(b.get("g", 0) for b in picked.values()),
+        "duty": sum(b.get("d", 0) for b in picked.values()),
+        "shifts": sum(b.get("sh", 0) for b in picked.values()),
+        "sessions": sum(b.get("s", 0) for b in picked.values()),
+        "days_active": sum(1 for b in picked.values() if b.get("g", 0) > 0),
+    }
+    if first is None:  # days only go back 120 days; the totals go back to the start
+        total = rec.get("total") or {}
+        out["game"] = max(out["game"], total.get("game", 0))
+        out["duty"] = max(out["duty"], total.get("duty", 0))
+        out["shifts"] = max(out["shifts"], rec.get("shifts", 0))
+        out["sessions"] = max(out["sessions"], rec.get("sessions", 0))
+    out["avg_session"] = out["game"] / out["sessions"] if out["sessions"] else 0
+    out["duty_share"] = out["duty"] / out["game"] if out["game"] else 0
+    return out
+
+
+def measure_of(stats: dict, measure: str) -> float:
+    return stats["shifts"] if measure == "shifts" else stats[measure]
+
+
+def by_rank(records: list[dict], period: str) -> list[dict]:
+    """one row per group rank, highest rank first"""
+    groups: dict[int, dict] = {}
+    for r in records:
+        g = groups.setdefault(r.get("rank", 0), {"rank": r.get("rank", 0), "role": r.get("role", "?"),
+                                                  "members": 0, "active": 0, "game": 0, "duty": 0,
+                                                  "shifts": 0, "sessions": 0, "top": None, "top_game": -1})
+        s = person(r, period)
+        g["members"] += 1
+        g["active"] += 1 if s["game"] > 0 else 0
+        for k in ("game", "duty", "shifts", "sessions"):
+            g[k] += s[k]
+        if s["game"] > g["top_game"]:
+            g["top"], g["top_game"] = r.get("name"), s["game"]
+    for g in groups.values():
+        g["avg"] = g["game"] / g["active"] if g["active"] else 0
+        g["avg_duty"] = g["duty"] / g["active"] if g["active"] else 0
+    return sorted(groups.values(), key=lambda g: -g["rank"])
+
+
+def together(records: list[dict], period: str) -> dict:
+    """everyone added up, plus day by day, weekday and hour of day"""
+    first = start_of(period)
+    day_names = day_list(period, records)
+    per_day = {d: {"g": 0, "d": 0, "sh": 0, "s": 0, "people": 0} for d in day_names}
+    weekday = [0.0] * 7
+    hour = [0.0] * 24
+    heat = [[0.0] * 24 for _ in range(7)]
+    for r in records:
+        for d, b in (r.get("days") or {}).items():
+            if first is not None and d < first:
+                continue
+            row = per_day.setdefault(d, {"g": 0, "d": 0, "sh": 0, "s": 0, "people": 0})
+            row["g"] += b.get("g", 0)
+            row["d"] += b.get("d", 0)
+            row["sh"] += b.get("sh", 0)
+            row["s"] += b.get("s", 0)
+            row["people"] += 1 if b.get("g", 0) > 0 else 0
+            wd = Date.fromisoformat(d).weekday()
+            weekday[wd] += b.get("g", 0)
+            for h, secs in (b.get("h") or {}).items():
+                if str(h).isdigit() and 0 <= int(h) < 24:
+                    hour[int(h)] += secs
+                    heat[wd][int(h)] += secs
+    stats = [person(r, period) for r in records]
+    active = [s for s in stats if s["game"] > 0]
+    out = {
+        "staff": len(records),
+        "active": len(active),
+        "game": sum(s["game"] for s in stats),
+        "duty": sum(s["duty"] for s in stats),
+        "shifts": sum(s["shifts"] for s in stats),
+        "sessions": sum(s["sessions"] for s in stats),
+        "per_day": dict(sorted(per_day.items())),
+        "weekday": weekday,
+        "hour": hour,
+        "heat": heat,
+    }
+    out["avg_per_active"] = out["game"] / out["active"] if out["active"] else 0
+    out["avg_session"] = out["game"] / out["sessions"] if out["sessions"] else 0
+    out["duty_share"] = out["duty"] / out["game"] if out["game"] else 0
+    busy = max(out["per_day"].items(), key=lambda kv: kv[1]["g"], default=(None, {"g": 0}))
+    out["busiest_day"] = busy if busy[1]["g"] > 0 else None
+    out["busiest_weekday"] = WEEKDAYS[weekday.index(max(weekday))] if any(weekday) else None
+    out["busiest_hour"] = hour.index(max(hour)) if any(hour) else None
+    return out
+
+
+def heat_for(rec: dict, period: str) -> list[list[float]]:
+    first = start_of(period)
+    heat = [[0.0] * 24 for _ in range(7)]
+    for d, b in (rec.get("days") or {}).items():
+        if first is not None and d < first:
+            continue
+        wd = Date.fromisoformat(d).weekday()
+        for h, secs in (b.get("h") or {}).items():
+            if str(h).isdigit() and 0 <= int(h) < 24:
+                heat[wd][int(h)] += secs
+    return heat
+
+
+# ---------------------------------------------------------------- charts
+def _figure(width=10, height=4.6, rows=1):
+    fig, axes = plt.subplots(rows, 1, figsize=(width, height), facecolor=CHART_BG)
+    for ax in (axes if rows > 1 else [axes]):
+        ax.set_facecolor(CHART_BG)
+        ax.tick_params(colors=CHART_TEXT, labelsize=9)
+        for side in ("top", "right"):
+            ax.spines[side].set_visible(False)
+        for side in ("left", "bottom"):
+            ax.spines[side].set_color("#4E5058")
+        ax.yaxis.label.set_color(CHART_TEXT)
+        ax.xaxis.label.set_color(CHART_TEXT)
+        ax.title.set_color(CHART_TEXT)
+        ax.grid(axis="y", color="#3F4147", linewidth=0.6)
+        ax.set_axisbelow(True)
+    return fig, axes
+
+
+def _file(fig, name: str) -> discord.File:
+    buf = io.BytesIO()
+    fig.tight_layout()
+    fig.savefig(buf, format="png", dpi=110, facecolor=fig.get_facecolor())
+    plt.close(fig)
+    buf.seek(0)
+    return discord.File(buf, filename=name)
+
+
+def _date_ticks(ax, labels: list[str]):
+    step = max(1, len(labels) // 12)
+    ax.set_xticks(range(0, len(labels), step))
+    ax.set_xticklabels([Date.fromisoformat(d).strftime("%d %b") for d in labels[::step]], rotation=0)
+
+
+def _legend(ax):
+    leg = ax.legend(facecolor=CHART_BG, edgecolor="#4E5058", fontsize=9)
+    for t in leg.get_texts():
+        t.set_color(CHART_TEXT)
+
+
+def chart_daily(title: str, day_names: list[str], game: list[float], duty: list[float]) -> discord.File:
+    """hours in game per day, with the on duty part in gold"""
+    fig, ax = _figure()
+    x = range(len(day_names))
+    ax.bar(x, game, color=GAME_COLOUR, label="In game")
+    ax.bar(x, duty, color=DUTY_COLOUR, label="On duty", width=0.5)
+    ax.set_ylabel("Hours")
+    ax.set_title(title)
+    _date_ticks(ax, day_names)
+    _legend(ax)
+    return _file(fig, "daily.png")
+
+
+def chart_overview(title: str, together_stats: dict) -> discord.File:
+    """top: hours per day and how many staff were on; bottom: busiest hours of the day"""
+    fig, (top, bottom) = _figure(height=7.2, rows=2)
+    names = list(together_stats["per_day"])
+    rows = list(together_stats["per_day"].values())
+    x = range(len(names))
+    top.bar(x, [hours(r["g"]) for r in rows], color=GAME_COLOUR, label="Hours in game")
+    top.bar(x, [hours(r["d"]) for r in rows], color=DUTY_COLOUR, width=0.5, label="Hours on duty")
+    top.set_ylabel("Hours")
+    top.set_title(title)
+    _date_ticks(top, names)
+    people = top.twinx()
+    people.plot(list(x), [r["people"] for r in rows], color="#5865F2", marker="o", markersize=3, label="Staff on")
+    people.tick_params(colors=CHART_TEXT, labelsize=9)
+    people.set_ylabel("Staff on", color=CHART_TEXT)
+    people.spines["right"].set_color("#4E5058")
+    for side in ("top", "left", "bottom"):
+        people.spines[side].set_visible(False)
+    people.set_ylim(bottom=0)
+    lines = top.get_legend_handles_labels()
+    more = people.get_legend_handles_labels()
+    leg = top.legend(lines[0] + more[0], lines[1] + more[1], facecolor=CHART_BG, edgecolor="#4E5058", fontsize=9, loc="upper left")
+    for t in leg.get_texts():
+        t.set_color(CHART_TEXT)
+    bottom.bar(range(24), [hours(h) for h in together_stats["hour"]], color=GAME_COLOUR)
+    bottom.set_xticks(range(0, 24, 2))
+    bottom.set_xticklabels([f"{h:02d}:00" for h in range(0, 24, 2)])
+    bottom.set_ylabel("Hours")
+    bottom.set_title("Busiest times of day (UK)")
+    return _file(fig, "overview.png")
+
+
+def chart_bars(title: str, labels: list[str], values: list[float], xlabel: str, colour=GAME_COLOUR,
+               second: list[float] | None = None, second_label: str = "") -> discord.File:
+    """sideways bars, biggest at the top"""
+    height = max(2.6, 0.42 * len(labels) + 1.2)
+    fig, ax = _figure(height=height)
+    ax.grid(axis="x", color="#3F4147", linewidth=0.6)
+    ax.grid(axis="y", visible=False)
+    y = list(range(len(labels)))[::-1]
+    ax.barh(y, values, color=colour, label="In game" if second else None)
+    if second:
+        ax.barh(y, second, color=DUTY_COLOUR, height=0.45, label=second_label)
+        _legend(ax)
+    ax.set_yticks(y)
+    ax.set_yticklabels(labels)
+    ax.set_xlabel(xlabel)
+    ax.set_title(title)
+    return _file(fig, "bars.png")
+
+
+def chart_ranks(title: str, rows: list[dict]) -> discord.File:
+    """total hours per rank, and the average per active member"""
+    fig, (left, right) = plt.subplots(1, 2, figsize=(11, max(3, 0.5 * len(rows) + 1.4)), facecolor=CHART_BG)
+    labels = [r["role"] for r in rows][::-1]
+    y = range(len(labels))
+    for ax, key, duty_key, name in ((left, "game", "duty", "Total hours"), (right, "avg", "avg_duty", "Average per active member")):
+        ax.set_facecolor(CHART_BG)
+        ax.tick_params(colors=CHART_TEXT, labelsize=9)
+        for side in ("top", "right"):
+            ax.spines[side].set_visible(False)
+        for side in ("left", "bottom"):
+            ax.spines[side].set_color("#4E5058")
+        ax.barh(y, [hours(r[key]) for r in rows][::-1], color=GAME_COLOUR, label="In game")
+        ax.barh(y, [hours(r[duty_key]) for r in rows][::-1], color=DUTY_COLOUR, height=0.45, label="On duty")
+        ax.set_yticks(list(y))
+        ax.set_yticklabels(labels if ax is left else [""] * len(labels))
+        ax.set_title(name, color=CHART_TEXT)
+        ax.grid(axis="x", color="#3F4147", linewidth=0.6)
+        ax.set_axisbelow(True)
+    _legend(right)
+    fig.suptitle(title, color=CHART_TEXT)
+    return _file(fig, "ranks.png")
+
+
+def chart_heatmap(title: str, heat: list[list[float]]) -> discord.File:
+    fig, ax = _figure(height=3.8)
+    ax.grid(visible=False)
+    image = ax.imshow([[hours(v) for v in row] for row in heat], aspect="auto", cmap="YlGn")
+    ax.set_yticks(range(7))
+    ax.set_yticklabels(WEEKDAYS)
+    ax.set_xticks(range(0, 24, 2))
+    ax.set_xticklabels([f"{h:02d}" for h in range(0, 24, 2)])
+    ax.set_xlabel("Hour of the day (UK)")
+    ax.set_title(title)
+    bar = fig.colorbar(image, ax=ax)
+    bar.set_label("Hours", color=CHART_TEXT)
+    bar.ax.tick_params(colors=CHART_TEXT)
+    return _file(fig, "heatmap.png")
+
+
+async def draw(fn, *args) -> discord.File | None:
+    """charts take a moment to draw, so do it off the main thread. None if matplotlib isn't installed."""
+    if plt is None:
+        return None
+    try:
+        return await asyncio.to_thread(fn, *args)
+    except Exception as e:  # a broken chart shouldn't stop the numbers being shown
+        print(f"[activity] chart failed: {e}")
+        return None
+
+
+# ---------------------------------------------------------------- reading the game's data
+class ActivityStore:
+    def __init__(self):
+        self.cache: list[dict] = []
+        self.cached_at = 0.0
+        self.lock = asyncio.Lock()
+
+    @staticmethod
+    def entries(store: str) -> str:
+        return f"https://apis.roblox.com/cloud/v2/universes/{roblox.UNIVERSE_ID}/data-stores/{quote(store, safe='')}/entries"
+
+    async def keys(self, store: str, prefix: str) -> list[str]:
+        out, token = [], None
+        while True:
+            params = {"maxPageSize": "256", "filter": f'id.startsWith("{prefix}")'}
+            if token:
+                params["pageToken"] = token
+            data = await roblox.request("GET", self.entries(store), params=params) or {}
+            for e in data.get("dataStoreEntries", []):
+                key = e.get("id") or e.get("path", "").rsplit("/", 1)[-1]
+                if key:
+                    out.append(key)
+            token = data.get("nextPageToken")
+            if not token:
+                return out
+
+    async def get(self, store: str, key: str) -> dict | None:
+        data = await roblox.request("GET", f"{self.entries(store)}/{quote(key, safe='')}", missing_ok=True)
+        if not data or data.get("state") == "DELETED":
+            return None
+        value = data.get("value")
+        return value if isinstance(value, dict) else None
+
+    async def delete(self, store: str, key: str):
+        await roblox.request("DELETE", f"{self.entries(store)}/{quote(key, safe='')}", missing_ok=True)
+
+    async def get_many(self, store: str, keys: list[str]) -> list[tuple[str, dict | None]]:
+        gate = asyncio.Semaphore(8)
+
+        async def one(k):
+            async with gate:
+                return k, await self.get(store, k)
+        return await asyncio.gather(*(one(k) for k in keys))
+
+    async def staff(self, fresh: bool = False) -> list[dict]:
+        """everyone the game has tracked, cached for a minute"""
+        async with self.lock:
+            if not fresh and self.cache and time.monotonic() - self.cached_at < 60:
+                return self.cache
+            found = await self.get_many(STORE, await self.keys(STORE, "u_"))
+            self.cache = [v for _, v in found if v and v.get("userId")]
+            self.cached_at = time.monotonic()
+            return self.cache
+
+    async def live(self) -> list[dict]:
+        """who's in game now, from every running server"""
+        now = time.time()
+        players = {}
+        for _, v in await self.get_many(STORE, await self.keys(STORE, "live_")):
+            if v and now - v.get("updated", 0) < LIVE_STALE:
+                for p in v.get("players") or []:
+                    players[p.get("id")] = p
+        return sorted(players.values(), key=lambda p: (-p.get("rank", 0), p.get("name", "").lower()))
+
+
+# ---------------------------------------------------------------- Google Sheets
+SHEET_TABS = {
+    "Log": ["Time (UK)", "Event", "Roblox user", "User ID", "Rank", "Role", "Length", "Hours"],
+    "Staff": ["Roblox user", "User ID", "Rank", "Role", "First seen", "Last seen",
+              "Hours (7 days)", "Duty hours (7 days)", "Shifts (7 days)",
+              "Hours (30 days)", "Duty hours (30 days)", "Shifts (30 days)",
+              "Hours (all time)", "Duty hours (all time)", "Shifts (all time)", "Sessions (all time)", "Average session (h)"],
+    "Daily": ["Date", "Weekday", "Hours in game", "Hours on duty", "Staff on", "Shifts", "Sessions"],
+    "Ranks": ["Rank", "Role", "Members", "Active (7 days)", "Hours (7 days)", "Duty hours (7 days)",
+              "Average per active (h)", "Most active"],
+}
+EVENT_NAMES = {"join": "Joined staff team", "leave": "Left staff team", "duty_on": "On duty", "duty_off": "Off duty"}
+
+
+def uk_time(ts: float) -> str:
+    return datetime.fromtimestamp(ts, dates.UK).strftime("%Y-%m-%d %H:%M:%S")
+
+
+def log_rows(events: list[dict]) -> list[list]:
+    rows = []
+    for e in sorted(events, key=lambda e: e.get("t", 0)):
+        secs = e.get("secs")
+        rows.append([uk_time(e.get("t", 0)), EVENT_NAMES.get(e.get("e"), e.get("e")), e.get("name", ""),
+                     str(e.get("id", "")), e.get("rank", ""), e.get("role", ""),
+                     hm(secs) if secs is not None else "", hours(secs) if secs is not None else ""])
+    return rows
+
+
+def staff_rows(records: list[dict]) -> list[list]:
+    rows = []
+    for r in sorted(records, key=lambda r: (-r.get("rank", 0), r.get("name", "").lower())):
+        w, m, a = person(r, "7d"), person(r, "30d"), person(r, "all")
+        rows.append([r.get("name", ""), str(r.get("userId", "")), r.get("rank", ""), r.get("role", ""),
+                     uk_time(r["firstSeen"]) if r.get("firstSeen") else "", uk_time(r["lastSeen"]) if r.get("lastSeen") else "",
+                     hours(w["game"]), hours(w["duty"]), w["shifts"],
+                     hours(m["game"]), hours(m["duty"]), m["shifts"],
+                     hours(a["game"]), hours(a["duty"]), a["shifts"], a["sessions"], hours(a["avg_session"])])
+    return rows
+
+
+def daily_rows(records: list[dict]) -> list[list]:
+    stats = together(records, "all")
+    return [[d, WEEKDAYS[Date.fromisoformat(d).weekday()], hours(r["g"]), hours(r["d"]), r["people"], r["sh"], r["s"]]
+            for d, r in reversed(list(stats["per_day"].items()))]
+
+
+def rank_rows(records: list[dict]) -> list[list]:
+    return [[g["rank"], g["role"], g["members"], g["active"], hours(g["game"]), hours(g["duty"]), hours(g["avg"]), g["top"] or ""]
+            for g in by_rank(records, "7d")]
+
+
+class Sheet:
+    """the Google Sheet. Every call blocks, so they're run in a thread."""
+
+    def __init__(self):
+        self.book = None
+
+    @property
+    def enabled(self) -> bool:
+        return bool(gspread and SHEET_ID and SERVICE_ACCOUNT_FILE)
+
+    @property
+    def url(self) -> str:
+        return f"https://docs.google.com/spreadsheets/d/{SHEET_ID}"
+
+    def _open(self):
+        if self.book is None:
+            client = gspread.service_account(filename=SERVICE_ACCOUNT_FILE)
+            self.book = client.open_by_key(SHEET_ID)
+        return self.book
+
+    def _tab(self, name: str):
+        book = self._open()
+        try:
+            ws = book.worksheet(name)
+        except gspread.WorksheetNotFound:
+            ws = book.add_worksheet(title=name, rows=1000, cols=len(SHEET_TABS[name]))
+        if ws.row_values(1) != SHEET_TABS[name]:
+            ws.update(range_name="A1", values=[SHEET_TABS[name]])
+            ws.freeze(rows=1)
+        return ws
+
+    def _append(self, rows: list[list]):
+        if rows:
+            self._tab("Log").append_rows(rows, value_input_option="USER_ENTERED")
+
+    def _replace(self, name: str, rows: list[list]):
+        ws = self._tab(name)
+        ws.batch_clear([f"A2:Z{max(ws.row_count, 2)}"])
+        if rows:
+            if ws.row_count < len(rows) + 1:
+                ws.add_rows(len(rows) + 1 - ws.row_count)
+            ws.update(range_name="A2", values=rows, value_input_option="USER_ENTERED")
+
+    async def append(self, rows: list[list]):
+        await asyncio.to_thread(self._append, rows)
+
+    async def refresh(self, records: list[dict]):
+        await asyncio.to_thread(self._replace, "Staff", staff_rows(records))
+        await asyncio.to_thread(self._replace, "Daily", daily_rows(records))
+        await asyncio.to_thread(self._replace, "Ranks", rank_rows(records))
+
+
+# ---------------------------------------------------------------- embeds
+def base_embed(title: str, description: str | None = None) -> discord.Embed:
+    e = discord.Embed(title=title, description=description, colour=COLOUR)
+    e.set_footer(text=FOOTER)
+    return e
+
+
+def overview_embed(records: list[dict], period: str, live: list[dict] | None = None) -> tuple[discord.Embed, dict]:
+    t = together(records, period)
+    e = base_embed(f"Staff activity | {period_label(period)}")
+    e.add_field(name="Time in game", value=hm(t["game"]))
+    e.add_field(name="Time on duty", value=f"{hm(t['duty'])} ({t['duty_share']:.0%})")
+    e.add_field(name="Shifts", value=str(t["shifts"]))
+    e.add_field(name="Staff active", value=f"{t['active']} of {t['staff']}")
+    e.add_field(name="Average per active member", value=hm(t["avg_per_active"]))
+    e.add_field(name="Average session", value=hm(t["avg_session"]))
+    busiest = []
+    if t["busiest_day"]:
+        d, row = t["busiest_day"]
+        busiest.append(f"Day: **{Date.fromisoformat(d).strftime('%a %d %b')}** ({hm(row['g'])}, {row['people']} staff)")
+    if t["busiest_weekday"]:
+        busiest.append(f"Weekday: **{t['busiest_weekday']}**")
+    if t["busiest_hour"] is not None:
+        busiest.append(f"Time: **{t['busiest_hour']:02d}:00 to {(t['busiest_hour'] + 1) % 24:02d}:00**")
+    if busiest:
+        e.add_field(name="Busiest", value="\n".join(busiest), inline=False)
+    top = sorted(((person(r, period), r) for r in records), key=lambda x: -x[0]["game"])[:5]
+    top = [f"{i}. **{r.get('name')}** {hm(s['game'])} ({hm(s['duty'])} on duty)" for i, (s, r) in enumerate(top, 1) if s["game"] > 0]
+    if top:
+        e.add_field(name="Most active", value="\n".join(top), inline=False)
+    if live is not None:
+        on = [p for p in live if p.get("duty")]
+        e.add_field(name="Right now", value=f"{len(live)} on the Staff team, {len(on)} on duty", inline=False)
+    return e, t
+
+
+def ranks_embed(records: list[dict], period: str) -> tuple[discord.Embed, list[dict]]:
+    rows = by_rank(records, period)
+    e = base_embed(f"Activity by rank | {period_label(period)}")
+    for g in rows:
+        e.add_field(
+            name=f"{g['role']} (rank {g['rank']})",
+            value=(f"{g['active']} of {g['members']} active\n"
+                   f"{hm(g['game'])} in game, {hm(g['duty'])} on duty\n"
+                   f"{g['shifts']} shifts, {hm(g['avg'])} each on average"
+                   + (f"\nMost active: **{g['top']}**" if g["top"] and g["top_game"] > 0 else "")),
+        )
+    if not rows:
+        e.description = "Nobody has been tracked yet. Staff show up here once they've been in game."
+    return e, rows
+
+
+# ---------------------------------------------------------------- the cog
+class Activity(commands.GroupCog, group_name="activity", group_description="Staff activity from the game, with charts"):
+    def __init__(self, bot: commands.Bot):
+        self.bot = bot
+        self.store = ActivityStore()
+        self.sheet = Sheet()
+        self.data = jsonfile.load(DATA_FILE, {"last_report": "", "sheet_refreshed": 0})
+        super().__init__()
+
+    async def cog_load(self):
+        if roblox.API_KEY:
+            self.copy_log.start()
+            self.weekly_report.start()
+            if self.sheet.enabled:
+                self.refresh_sheet.start()
+        elif SHEET_ID or REPORT_CHANNEL_ID:
+            print("[activity] ROBLOX_API_KEY isn't set, so activity can't be read from the game.")
+        if SHEET_ID and not gspread:
+            print("[activity] ACTIVITY_SHEET_ID is set but gspread isn't installed (pip install -r requirements.txt).")
+
+    async def cog_unload(self):
+        self.copy_log.cancel()
+        self.weekly_report.cancel()
+        self.refresh_sheet.cancel()
+
+    def save(self):
+        jsonfile.save(DATA_FILE, self.data)
+
+    async def cog_app_command_error(self, interaction: discord.Interaction, error: app_commands.AppCommandError):
+        original = getattr(error, "original", error)
+        if isinstance(error, app_commands.CheckFailure):
+            text = str(error)
+        elif isinstance(original, roblox.ERRORS):
+            text = f"Couldn't read activity from Roblox: {original}"
+        else:
+            print(f"[activity] {interaction.command and interaction.command.qualified_name}: {original!r}")
+            text = "Something went wrong getting activity. Try again in a minute."
+        if interaction.response.is_done():
+            await interaction.followup.send(text, ephemeral=True)
+        else:
+            await interaction.response.send_message(text, ephemeral=True)
+
+    # ---------------- helpers
+    async def send(self, interaction: discord.Interaction, embed: discord.Embed, chart: discord.File | None):
+        if chart:
+            embed.set_image(url=f"attachment://{chart.filename}")
+            await interaction.followup.send(embed=embed, file=chart)
+        else:
+            await interaction.followup.send(embed=embed)
+
+    async def find(self, interaction: discord.Interaction, member: discord.Member | None, username: str | None) -> dict | None:
+        """the tracked record for a Discord member (through Bloxlink or a link Management made) or a Roblox name"""
+        records = await self.store.staff()
+        if username:
+            name = username.strip().lstrip("@").lower()
+            for r in records:
+                if r.get("name", "").lower() == name or r.get("display", "").lower() == name:
+                    return r
+            found = await roblox.find_user(username)  # an old username still finds them
+            return next((r for r in records if found and r.get("userId") == found[0]), None)
+        member = member or interaction.user
+        account = None
+        try:
+            from commands import hr
+            account = await hr.roblox_account(interaction.guild_id, member)
+        except ImportError:
+            pass
+        if account is None:
+            found = await roblox.from_bloxlink(interaction.guild_id, member.id)
+            account = {"id": found[0]} if found else None
+        if account is None:
+            return None
+        return next((r for r in records if r.get("userId") == int(account["id"])), None)
+
+    # ---------------- commands
+    @app_commands.command(name="profile", description="One person's activity with a daily chart (yours if you leave it blank)")
+    @app_commands.describe(member="Someone in the server (uses their linked Roblox account)",
+                           roblox_user="Or their Roblox username", period="How far back to look")
+    @app_commands.rename(roblox_user="roblox")
+    @app_commands.choices(period=PERIOD_CHOICES)
+    @perms.staff_only()
+    async def profile(self, interaction: discord.Interaction, member: discord.Member | None = None,
+                      roblox_user: str | None = None, period: str = "30d"):
+        await interaction.response.defer()
+        rec = await self.find(interaction, member, roblox_user)
+        if not rec:
+            who = roblox_user or (member or interaction.user).display_name
+            await interaction.followup.send(
+                f"No activity for **{who}**. They need to have been on the Staff team in game (and rank 30+) since "
+                "tracking started, and for Discord members their Roblox account has to be linked with Bloxlink.")
+            return
+        s, a = person(rec, period), person(rec, "all")
+        e = base_embed(f"{rec.get('name')} | {period_label(period)}",
+                       f"**{rec.get('role')}** (rank {rec.get('rank')})")
+        e.add_field(name="Time in game", value=hm(s["game"]))
+        e.add_field(name="Time on duty", value=f"{hm(s['duty'])} ({s['duty_share']:.0%})")
+        e.add_field(name="Shifts", value=str(s["shifts"]))
+        e.add_field(name="Sessions", value=str(s["sessions"]))
+        e.add_field(name="Average session", value=hm(s["avg_session"]))
+        e.add_field(name="Days active", value=str(s["days_active"]))
+        e.add_field(name="All time", value=f"{hm(a['game'])} in game, {hm(a['duty'])} on duty, {a['shifts']} shifts", inline=False)
+        e.add_field(name="Last seen", value=when(rec.get("lastSeen")))
+        e.add_field(name="Tracked since", value=when(rec.get("firstSeen")))
+        heat = heat_for(rec, period)
+        totals_by_hour = [sum(heat[d][h] for d in range(7)) for h in range(24)]
+        if any(totals_by_hour):
+            peak = totals_by_hour.index(max(totals_by_hour))
+            e.add_field(name="Usually on", value=f"around {peak:02d}:00")
+        e.set_thumbnail(url=f"https://www.roblox.com/headshot-thumbnail/image?userId={rec.get('userId')}&width=150&height=150&format=png")
+        names = day_list(period, [rec]) if period != "today" else day_list("7d", [rec])
+        days = rec.get("days") or {}
+        chart = await draw(chart_daily, f"{rec.get('name')}: hours per day", names,
+                           [hours(days.get(d, {}).get("g", 0)) for d in names],
+                           [hours(days.get(d, {}).get("d", 0)) for d in names])
+        await self.send(interaction, e, chart)
+
+    @app_commands.command(name="overview", description="Everyone's activity added up, with charts")
+    @app_commands.describe(period="How far back to look")
+    @app_commands.choices(period=PERIOD_CHOICES)
+    @perms.staff_only()
+    async def overview(self, interaction: discord.Interaction, period: str = "7d"):
+        await interaction.response.defer()
+        records = await self.store.staff()
+        live = await self.store.live()
+        e, t = overview_embed(records, period, live)
+        chart = await draw(chart_overview, f"Staff hours per day | {period_label(period)}", t)
+        await self.send(interaction, e, chart)
+
+    @app_commands.command(name="ranks", description="Every group rank side by side, with a chart")
+    @app_commands.describe(period="How far back to look")
+    @app_commands.choices(period=PERIOD_CHOICES)
+    @perms.staff_only()
+    async def ranks(self, interaction: discord.Interaction, period: str = "7d"):
+        await interaction.response.defer()
+        e, rows = ranks_embed(await self.store.staff(), period)
+        chart = await draw(chart_ranks, f"Hours by rank | {period_label(period)}", rows) if rows else None
+        await self.send(interaction, e, chart)
+
+    async def rank_choices(self, interaction: discord.Interaction, current: str) -> list[app_commands.Choice[str]]:
+        try:
+            records = await self.store.staff()
+        except roblox.ERRORS:
+            return []
+        roles = sorted({(r.get("rank", 0), r.get("role", "?")) for r in records}, reverse=True)
+        return [app_commands.Choice(name=f"{role} (rank {rank})", value=str(rank))
+                for rank, role in roles if current.lower() in role.lower()][:25]
+
+    @app_commands.command(name="rank", description="Everyone on one group rank, with a chart")
+    @app_commands.describe(rank="The group rank", period="How far back to look")
+    @app_commands.autocomplete(rank=rank_choices)
+    @app_commands.choices(period=PERIOD_CHOICES)
+    @perms.staff_only()
+    async def rank(self, interaction: discord.Interaction, rank: str, period: str = "7d"):
+        await interaction.response.defer()
+        records = await self.store.staff()
+        members = [r for r in records if str(r.get("rank")) == rank.strip() or r.get("role", "").lower() == rank.strip().lower()]
+        if not members:
+            await interaction.followup.send("Nobody tracked on that rank yet. Pick one from the list.")
+            return
+        stats = sorted(((person(r, period), r) for r in members), key=lambda x: -x[0]["game"])
+        role = members[0].get("role")
+        g = by_rank(members, period)[0]
+        e = base_embed(f"{role} | {period_label(period)}",
+                       f"{g['active']} of {g['members']} active, {hm(g['game'])} in game, {hm(g['duty'])} on duty, "
+                       f"{g['shifts']} shifts, {hm(g['avg'])} each on average")
+        lines = [f"**{r.get('name')}** {hm(s['game'])} in game, {hm(s['duty'])} on duty, {s['shifts']} shifts, "
+                 f"last seen {when(r.get('lastSeen'))}" for s, r in stats]
+        e.add_field(name="Members", value="\n".join(lines)[:1024], inline=False)
+        shown = stats[:20]
+        chart = await draw(chart_bars, f"{role}: hours | {period_label(period)}", [r.get("name") for _, r in shown],
+                           [hours(s["game"]) for s, _ in shown], "Hours in game", GAME_COLOUR,
+                           [hours(s["duty"]) for s, _ in shown], "On duty")
+        await self.send(interaction, e, chart)
+
+    @app_commands.command(name="leaderboard", description="The most active staff, with a chart")
+    @app_commands.describe(period="How far back to look", measure="What to rank people by")
+    @app_commands.choices(period=PERIOD_CHOICES, measure=MEASURE_CHOICES)
+    @perms.staff_only()
+    async def leaderboard(self, interaction: discord.Interaction, period: str = "7d", measure: str = "game"):
+        await interaction.response.defer()
+        records = await self.store.staff()
+        ranked = sorted(((person(r, period), r) for r in records), key=lambda x: -measure_of(x[0], measure))
+        ranked = [(s, r) for s, r in ranked if measure_of(s, measure) > 0][:15]
+        e = base_embed(f"Leaderboard | {MEASURES[measure]} | {period_label(period)}")
+        if not ranked:
+            e.description = "Nobody yet for this period."
+            await interaction.followup.send(embed=e)
+            return
+        medals = {1: "🥇", 2: "🥈", 3: "🥉"}
+        fmt = (lambda s: f"{s['shifts']} shifts") if measure == "shifts" else (lambda s: hm(s[measure]))
+        e.description = "\n".join(f"{medals.get(i, f'`{i:>2}`')} **{r.get('name')}** ({r.get('role')}) {fmt(s)}"
+                                  for i, (s, r) in enumerate(ranked, 1))
+        values = [s["shifts"] if measure == "shifts" else hours(s[measure]) for s, _ in ranked]
+        chart = await draw(chart_bars, f"{MEASURES[measure]} | {period_label(period)}", [r.get("name") for _, r in ranked],
+                           values, "Shifts" if measure == "shifts" else "Hours",
+                           DUTY_COLOUR if measure == "duty" else GAME_COLOUR)
+        await self.send(interaction, e, chart)
+
+    @app_commands.command(name="heatmap", description="When staff are on, by weekday and hour (everyone, or one person)")
+    @app_commands.describe(period="How far back to look", member="Just this person", roblox_user="Or their Roblox username")
+    @app_commands.rename(roblox_user="roblox")
+    @app_commands.choices(period=PERIOD_CHOICES)
+    @perms.staff_only()
+    async def heatmap(self, interaction: discord.Interaction, period: str = "30d",
+                      member: discord.Member | None = None, roblox_user: str | None = None):
+        await interaction.response.defer()
+        if member or roblox_user:
+            rec = await self.find(interaction, member, roblox_user)
+            if not rec:
+                await interaction.followup.send("No activity for them yet.")
+                return
+            heat, who = heat_for(rec, period), rec.get("name")
+        else:
+            heat, who = together(await self.store.staff(), period)["heat"], "All staff"
+        e = base_embed(f"When {who} {'is' if member or roblox_user else 'are'} on | {period_label(period)}",
+                       "Darker green = more hours in game at that time (UK time).")
+        if not any(any(row) for row in heat):
+            e.description = "No hours recorded for this period yet."
+            await interaction.followup.send(embed=e)
+            return
+        chart = await draw(chart_heatmap, f"{who}: hours by weekday and time", heat)
+        await self.send(interaction, e, chart)
+
+    @app_commands.command(name="live", description="Who's on the Staff team in game right now, and who's on duty")
+    @perms.staff_only()
+    async def live(self, interaction: discord.Interaction):
+        await interaction.response.defer()
+        players = await self.store.live()
+        e = base_embed("In game right now")
+        if not players:
+            e.description = "Nobody is on the Staff team in game at the moment."
+        else:
+            on = [p for p in players if p.get("duty")]
+            off = [p for p in players if not p.get("duty")]
+            e.description = f"**{len(players)}** on the Staff team, **{len(on)}** on duty"
+            if on:
+                e.add_field(name="On duty", value="\n".join(f"🟢 **{p['name']}** ({p.get('role')})" for p in on)[:1024], inline=False)
+            if off:
+                e.add_field(name="Off duty", value="\n".join(f"⚪ {p['name']} ({p.get('role')})" for p in off)[:1024], inline=False)
+        await interaction.followup.send(embed=e)
+
+    @app_commands.command(name="inactive", description="Staff who haven't been in game for a while")
+    @app_commands.describe(days="How many days counts as inactive (default 7)")
+    @perms.staff_only()
+    async def inactive(self, interaction: discord.Interaction, days: app_commands.Range[int, 1, 120] = 7):
+        await interaction.response.defer()
+        cutoff = time.time() - days * 86400
+        quiet = sorted((r for r in await self.store.staff() if (r.get("lastSeen") or 0) < cutoff),
+                       key=lambda r: (r.get("lastSeen") or 0))
+        e = base_embed(f"Not in game for {days}+ days")
+        if not quiet:
+            e.description = "Everyone has been in game recently. 🎉"
+        else:
+            e.description = "\n".join(f"**{r.get('name')}** ({r.get('role')}) last seen {when(r.get('lastSeen'))}"
+                                      for r in quiet)[:4000]
+            e.set_footer(text=f"{len(quiet)} people | {FOOTER}")
+        await interaction.followup.send(embed=e)
+
+    @app_commands.command(name="sheet", description="(Management) The Google Sheet with the full activity log, updated now")
+    @perms.management_only()
+    async def sheet_cmd(self, interaction: discord.Interaction):
+        if not self.sheet.enabled:
+            await interaction.response.send_message(
+                "The Google Sheet isn't set up. Add GOOGLE_SERVICE_ACCOUNT_FILE and ACTIVITY_SHEET_ID to .env "
+                "(see the Activity section of the README).", ephemeral=True)
+            return
+        await interaction.response.defer(ephemeral=True)
+        copied = await self.copy_log_once()
+        await self.sheet.refresh(await self.store.staff(fresh=True))
+        self.data["sheet_refreshed"] = time.time()
+        self.save()
+        await interaction.followup.send(f"Updated, with {copied} new log entries. {self.sheet.url}", ephemeral=True)
+
+    # ---------------- background jobs
+    async def copy_log_once(self) -> int:
+        """copy new events from the game to the sheet and the log channel, then delete them in Roblox"""
+        keys = sorted(await self.store.keys(LOG_STORE, "batch_"), key=lambda k: (int(k.split("_")[1]) if k.split("_")[1].isdigit() else 0, k))
+        channel = self.bot.get_channel(LOG_CHANNEL_ID) if LOG_CHANNEL_ID else None
+        if not self.sheet.enabled and channel is None:
+            # nowhere to copy to: just tidy up old ones so they don't pile up
+            cutoff = time.time() - OLD_LOG_DAYS * 86400
+            for k in keys:
+                part = k.split("_")[1]
+                if part.isdigit() and int(part) < cutoff:
+                    await self.store.delete(LOG_STORE, k)
+            return 0
+        copied = 0
+        for key, value in await self.store.get_many(LOG_STORE, keys):
+            events = (value or {}).get("events") or []
+            if events:
+                if self.sheet.enabled:
+                    await self.sheet.append(log_rows(events))  # if this fails the batch stays and is tried again
+                if channel is not None:
+                    await self.post_events(channel, events)
+            await self.store.delete(LOG_STORE, key)
+            copied += len(events)
+        return copied
+
+    async def post_events(self, channel, events: list[dict]):
+        icons = {"join": "📥", "leave": "📤", "duty_on": "🟢", "duty_off": "🔴"}
+        lines = []
+        for e in sorted(events, key=lambda e: e.get("t", 0)):
+            extra = f" after {hm(e['secs'])}" if e.get("secs") is not None else ""
+            lines.append(f"{icons.get(e.get('e'), '•')} <t:{int(e.get('t', 0))}:t> **{e.get('name')}** "
+                         f"({e.get('role')}) {EVENT_NAMES.get(e.get('e'), e.get('e')).lower()}{extra}")
+        for i in range(0, len(lines), 20):
+            try:
+                await channel.send(embed=base_embed("Activity log", "\n".join(lines[i:i + 20])))
+            except discord.HTTPException as err:
+                print(f"[activity] couldn't post to the log channel: {err}")
+
+    @tasks.loop(seconds=60)
+    async def copy_log(self):
+        try:
+            await self.copy_log_once()
+        except Exception as e:  # keep the loop alive; it tries again in a minute
+            print(f"[activity] copying the log failed: {e}")
+
+    @tasks.loop(minutes=15)
+    async def refresh_sheet(self):
+        try:
+            await self.sheet.refresh(await self.store.staff(fresh=True))
+            self.data["sheet_refreshed"] = time.time()
+            self.save()
+        except Exception as e:
+            print(f"[activity] updating the sheet failed: {e}")
+
+    @tasks.loop(minutes=10)
+    async def weekly_report(self):
+        now = dates.now()
+        week = f"{now.isocalendar().year}-W{now.isocalendar().week:02d}"
+        if not REPORT_CHANNEL_ID or now.weekday() != 0 or now.hour < 9 or self.data.get("last_report") == week:
+            return
+        channel = self.bot.get_channel(REPORT_CHANNEL_ID)
+        if channel is None:
+            return
+        try:
+            records = await self.store.staff(fresh=True)
+            e, t = overview_embed(records, "7d")
+            e.title = "Weekly activity report | last 7 days"
+            chart = await draw(chart_overview, "Staff hours per day | last 7 days", t)
+            if chart:
+                e.set_image(url=f"attachment://{chart.filename}")
+            await channel.send(embed=e, file=chart) if chart else await channel.send(embed=e)
+            re, rows = ranks_embed(records, "7d")
+            chart = await draw(chart_ranks, "Hours by rank | last 7 days", rows) if rows else None
+            if chart:
+                re.set_image(url=f"attachment://{chart.filename}")
+            await channel.send(embed=re, file=chart) if chart else await channel.send(embed=re)
+            self.data["last_report"] = week
+            self.save()
+        except Exception as e:
+            print(f"[activity] weekly report failed: {e}")
+
+    @copy_log.before_loop
+    @refresh_sheet.before_loop
+    @weekly_report.before_loop
+    async def ready(self):
+        await self.bot.wait_until_ready()
+
+
+async def setup(bot: commands.Bot):
+    await bot.add_cog(Activity(bot))
