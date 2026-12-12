@@ -1,9 +1,18 @@
-"""Reading numbers from .env, where a setting can be missing or left blank (SOME_ID=)."""
+"""Reading settings from .env, where a setting can be missing, left blank (SOME_ID=) or have a note after it."""
 import os
 
 
+def text(name: str, default: str = "") -> str:
+    """a setting with any '# note' after it taken off. Some hosts pass the whole line through, note and all."""
+    raw = os.getenv(name, "")
+    if " #" in raw or "\t#" in raw:
+        raw = raw.split("#", 1)[0]
+    raw = raw.strip().strip('"').strip("'").strip()
+    return raw or default
+
+
 def number(name: str, default: int = 0) -> int:
-    raw = os.getenv(name, "").strip()
+    raw = text(name)
     if not raw:
         return default
     try:

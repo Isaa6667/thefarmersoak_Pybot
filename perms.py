@@ -15,9 +15,11 @@ import os
 import discord
 from discord import app_commands
 
+import settings
+
 
 def role_ids(name: str, fallback: str = "") -> set[int]:
-    raw = os.getenv(name) or fallback
+    raw = settings.text(name) or fallback
     return {int(part) for part in raw.replace(" ", "").split(",") if part.isdigit()}
 
 

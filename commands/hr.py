@@ -35,7 +35,7 @@ import settings
 
 LOG_CHANNEL_ID = settings.number("HR_LOG_CHANNEL_ID")
 PROMOTIONS_CHANNEL_ID = settings.number("PROMOTIONS_CHANNEL_ID")
-GROUP_ID = os.getenv("ROBLOX_GROUP_ID", "").strip()
+GROUP_ID = settings.text("ROBLOX_GROUP_ID")
 DATA_FILE = "hr_data.json"
 COLOUR = discord.Colour(0x355E3B)
 FOOTER = "The Farmers Oak | HR"
