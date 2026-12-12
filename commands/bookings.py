@@ -265,7 +265,7 @@ class BookingStore:
 
     async def get(self, key: str):
         data = await self.request("GET", f"{ENTRIES}/{quote(key, safe='')}")
-        if not data:
+        if not data or data.get("state") == "DELETED":  # Roblox keeps deleted entries for 30 days
             return None
         value = data.get("value")
         if isinstance(value, str):  # just in case the value came back as a JSON string
@@ -688,6 +688,9 @@ class Bookings(commands.GroupCog, group_name="bookings", group_description="Tabl
                 self.save_seen()
                 return
 
+        for key in current & set(self.seen):
+            self.seen[key].pop("missing", None)  # it's back in the list, so it was never gone
+
         removed_codes = {(parse_key(k) or {}).get("code") for k in set(self.seen) - current}
         for key in sorted(current - set(self.seen)):
             b = await self.store.get(key)
@@ -697,15 +700,32 @@ class Bookings(commands.GroupCog, group_name="bookings", group_description="Tabl
             if b.get("source") != "discord" and b["code"] not in removed_codes:  # not just an in-game edit
                 await self.post(booking_embed("New booking from in game", b))
 
+        now = uk_now()
+        now_m = now.hour * 60 + now.minute
         for key in sorted(set(self.seen) - current):
             info = parse_key(key)
-            old = self.seen.pop(key)
             if not info or info["date"] < today:
+                self.seen.pop(key)
                 continue  # just dropped off the end because it's in the past
             moved_to = next((k for k in current if (parse_key(k) or {}).get("code") == info["code"]), None)
             if moved_to:  # edited in game (new time / table): carry over what we know
-                self.seen.setdefault(moved_to, {}).update({k: v for k, v in old.items() if k != "reminded"})
+                old = self.seen.pop(key)
+                self.seen.setdefault(moved_to, {}).update(
+                    {k: v for k, v in old.items() if k not in ("reminded", "missing")})
                 continue
+
+            # Roblox's list can come back short now and then, so a booking missing from it isn't
+            # proof it was cancelled. Look it up directly, and only believe it's gone after two
+            # checks in a row.
+            if await self.store.get(key):
+                self.seen[key].pop("missing", None)
+                continue
+            self.seen[key]["missing"] = self.seen[key].get("missing", 0) + 1
+            if self.seen[key]["missing"] < 2:
+                continue
+            old = self.seen.pop(key)
+            if info["date"] == today and to_minutes(info["time"]) <= now_m:
+                continue  # its time had already come, so the game cleared it rather than cancelled it
             b = {**info, "name": old.get("name", "?"), "source": old.get("source")}
             await self.post(discord.Embed(
                 title="Booking cancelled in game",
