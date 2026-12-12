@@ -11,7 +11,6 @@ ban. Every ban and unban is posted in MOD_LOG_CHANNEL_ID.
 
 The API key needs universe.user-restriction:read and universe.user-restriction:write.
 """
-import os
 from datetime import datetime, timedelta
 
 import discord
@@ -21,8 +20,9 @@ from discord.ext import commands
 import perms
 import roblox
 from dates import format_duration, parse_duration
+import settings
 
-LOG_CHANNEL_ID = int(os.getenv("MOD_LOG_CHANNEL_ID", "0"))
+LOG_CHANNEL_ID = settings.number("MOD_LOG_CHANNEL_ID")
 COLOUR = discord.Colour(0x355E3B)
 FOOTER = "The Farmers Oak | Game moderation"
 MAX_DURATION = timedelta(days=3650)

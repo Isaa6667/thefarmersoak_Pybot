@@ -50,6 +50,7 @@ HR_LOG_CHANNEL_ID=123456789012345678       # promotions, demotions, infractions 
 LOA_ROLE_ID=123456789012345678             # role given to staff while they're on leave
 PROMOTIONS_CHANNEL_ID=123456789012345678   # where promotions are announced
 ROBLOX_GROUP_ID=123456                     # your Roblox group, for ranking people in it
+BLOXLINK_API_KEY=                          # Bloxlink server API key, to find staff Roblox accounts
 DISABLED_MODULES=cohorts,trainingquiz      # parts of the bot to switch off (see below)
 
 # Training cohorts
@@ -186,8 +187,13 @@ the person themselves.
 1. Set `ROBLOX_GROUP_ID` in `.env`.
 2. Give the Roblox API key `group:read` and `group:write`. Whoever owns the key has to outrank
    the roles the bot hands out.
-3. Link each staff member once with `/staff roblox <member> <username>`.
+3. The bot finds each staff member's Roblox account through **Bloxlink**, if they've verified
+   with it in your server. Get a server API key from the Bloxlink dashboard and set
+   `BLOXLINK_API_KEY`. For anyone who isn't verified, link them by hand with
+   `/staff roblox <member> <username>`. A hand-made link wins over Bloxlink.
 4. When promoting or demoting, pick their new rank from the `roblox_rank` list.
+
+`/staff profile` shows their Roblox account too, marked "(Bloxlink)" when it came from there.
 
 ### Game bans
 

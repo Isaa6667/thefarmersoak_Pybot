@@ -11,7 +11,6 @@ on the day their leave starts, and it comes off by itself the day after it ends.
 Saved in loa_data.json.
 """
 import asyncio
-import os
 from datetime import date as Date
 
 import discord
@@ -21,9 +20,10 @@ from discord.ext import commands, tasks
 import jsonfile
 import perms
 from dates import parse_date, today
+import settings
 
-CHANNEL_ID = int(os.getenv("LOA_CHANNEL_ID", "0"))
-ROLE_ID = int(os.getenv("LOA_ROLE_ID", "0"))
+CHANNEL_ID = settings.number("LOA_CHANNEL_ID")
+ROLE_ID = settings.number("LOA_ROLE_ID")
 DATA_FILE = "loa_data.json"
 MAX_DAYS = 90
 FOOTER = "The Farmers Oak | Leave"

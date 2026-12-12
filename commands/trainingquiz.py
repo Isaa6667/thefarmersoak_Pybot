@@ -1,5 +1,4 @@
 
-import os
 import json
 import re
 import uuid
@@ -12,9 +11,10 @@ from discord import app_commands
 from discord.ext import commands
 
 import perms
+import settings
 
 
-REVIEW_CHANNEL_ID = int(os.getenv("QUIZ_REVIEW_CHANNEL_ID", "0"))
+REVIEW_CHANNEL_ID = settings.number("QUIZ_REVIEW_CHANNEL_ID")
 EMBED_COLOUR = discord.Colour(0x355E3B)
 DATA_FILE = Path("quiz_data.json")
 

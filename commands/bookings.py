@@ -38,6 +38,7 @@ import secrets
 from datetime import date as Date, datetime, timedelta
 from urllib.parse import quote
 from zoneinfo import ZoneInfo
+import settings
 
 import aiohttp
 import discord
@@ -51,9 +52,9 @@ API_KEY = os.getenv("ROBLOX_API_KEY", "")
 UNIVERSE_ID = os.getenv("ROBLOX_UNIVERSE_ID", "10774935156")
 DATASTORE = os.getenv("BOOKINGS_DATASTORE", "FarmersOakBookings_v1")
 TOPIC = "FarmersOakBookings"
-BOOKINGS_CHANNEL_ID = int(os.getenv("BOOKINGS_CHANNEL_ID", "0"))
+BOOKINGS_CHANNEL_ID = settings.number("BOOKINGS_CHANNEL_ID")
 PUBLIC_BOOKINGS = os.getenv("PUBLIC_BOOKINGS", "true").lower() == "true"
-REMINDER_MINUTES = int(os.getenv("BOOKING_REMINDER_MINUTES", "60"))
+REMINDER_MINUTES = settings.number("BOOKING_REMINDER_MINUTES", 60)
 
 UK = ZoneInfo("Europe/London")
 OPEN_TIME = "11:00"

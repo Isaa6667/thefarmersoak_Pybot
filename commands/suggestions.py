@@ -9,7 +9,6 @@ Suggestions.
 Votes are saved in suggestions_data.json. Click the same button again to take your vote back.
 """
 import asyncio
-import os
 
 import discord
 from discord import app_commands
@@ -17,8 +16,9 @@ from discord.ext import commands
 
 import jsonfile
 import perms
+import settings
 
-CHANNEL_ID = int(os.getenv("SUGGESTIONS_CHANNEL_ID", "0"))
+CHANNEL_ID = settings.number("SUGGESTIONS_CHANNEL_ID")
 DATA_FILE = "suggestions_data.json"
 FOOTER = "The Farmers Oak | Suggestions"
 

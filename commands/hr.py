@@ -6,7 +6,8 @@ HR: promotions, infractions and staff profiles.
 /staff demote <member> <role>      Management: take a role away (optionally give a lower one and set
                                    their Roblox group rank), DM them and log it
 /staff profile [member]            staff: rank, roles, Roblox account, leave, promotions and infractions
-/staff roblox <member> <username>  Management: link someone's Roblox account, needed for group ranking
+/staff roblox <member> <username>  Management: link someone's Roblox account by hand. Not needed for
+                                   anyone verified with Bloxlink, if BLOXLINK_API_KEY is set.
 
 /infraction give <member> <type>   Management: warning, strike, demotion or termination, with a case
                                    number. The staff member gets a DM with an Appeal button.
@@ -30,9 +31,10 @@ from discord.ext import commands
 import jsonfile
 import perms
 import roblox
+import settings
 
-LOG_CHANNEL_ID = int(os.getenv("HR_LOG_CHANNEL_ID", "0"))
-PROMOTIONS_CHANNEL_ID = int(os.getenv("PROMOTIONS_CHANNEL_ID", "0"))
+LOG_CHANNEL_ID = settings.number("HR_LOG_CHANNEL_ID")
+PROMOTIONS_CHANNEL_ID = settings.number("PROMOTIONS_CHANNEL_ID")
 GROUP_ID = os.getenv("ROBLOX_GROUP_ID", "").strip()
 DATA_FILE = "hr_data.json"
 COLOUR = discord.Colour(0x355E3B)
@@ -268,6 +270,21 @@ async def post(client, channel_id: int, e: discord.Embed, content: str | None = 
         print(f"[hr] couldn't post in {channel_id}: {err}")
 
 
+async def roblox_account(guild_id: int, member) -> dict | None:
+    """someone's Roblox account: one Management linked by hand wins, otherwise ask Bloxlink"""
+    linked = load()["roblox"].get(str(member.id))
+    if linked:
+        return {**linked, "source": "manual"}
+    try:
+        found = await roblox.from_bloxlink(guild_id, member.id)
+    except roblox.ERRORS as e:
+        print(f"[hr] Bloxlink lookup failed for {member}: {e}")
+        return None
+    if found:
+        return {"id": found[0], "name": found[1], "source": "bloxlink"}
+    return None
+
+
 def leave_status(user_id: int) -> str:
     """read the leave module's data, if it's in use"""
     from datetime import date
@@ -305,16 +322,21 @@ class HR(commands.Cog):
             problem = problem or f"{member.mention} already has {give.mention}."
         if not promotion and take not in member.roles:
             problem = problem or f"{member.mention} doesn't have {take.mention}."
-        link = load()["roblox"].get(str(member.id))
         if roblox_rank and not group.enabled:
             problem = problem or "Roblox ranking isn't set up. Add ROBLOX_GROUP_ID to .env."
-        if roblox_rank and not link:
-            problem = problem or "Link their Roblox account first with `/staff roblox`."
         if problem:
             await interaction.response.send_message(problem, ephemeral=True)
             return
 
         await interaction.response.defer(ephemeral=True)
+        link = None
+        if roblox_rank:
+            link = await roblox_account(interaction.guild_id, member)
+            if not link:
+                await interaction.followup.send(
+                    f"I can't find {member.mention}'s Roblox account. They need to verify with Bloxlink, "
+                    "or you can link it with `/staff roblox`.", ephemeral=True)
+                return
         word = "Promoted" if promotion else "Demoted"
         try:
             if give:
@@ -424,6 +446,7 @@ class HR(commands.Cog):
     @perms.staff_only()
     async def profile(self, interaction: discord.Interaction, member: discord.Member | None = None):
         member = member or interaction.user
+        await interaction.response.defer(ephemeral=True)  # the Bloxlink lookup can take a moment
         data = load()
         can_see_infractions = perms.is_management(interaction.user) or member.id == interaction.user.id
 
@@ -432,8 +455,12 @@ class HR(commands.Cog):
         rank = member.top_role.mention if not member.top_role.is_default() else "None"
         e.add_field(name="Rank", value=rank)
         e.add_field(name="In the server since", value=discord.utils.format_dt(member.joined_at, "D") if member.joined_at else "Unknown")
-        link = data["roblox"].get(str(member.id))
-        e.add_field(name="Roblox", value=f"[{link['name']}](https://www.roblox.com/users/{link['id']}/profile)" if link else "Not linked")
+        link = await roblox_account(interaction.guild_id, member)
+        if link:
+            where = " (Bloxlink)" if link.get("source") == "bloxlink" else ""
+            e.add_field(name="Roblox", value=f"[{link['name']}](https://www.roblox.com/users/{link['id']}/profile){where}")
+        else:
+            e.add_field(name="Roblox", value="Not linked")
         e.add_field(name="Leave", value=leave_status(member.id))
 
         history = [p for p in data["promotions"] if p["user_id"] == member.id][-5:]
@@ -453,7 +480,7 @@ class HR(commands.Cog):
         roles = [r.mention for r in reversed(member.roles) if not r.is_default()][:15]
         e.add_field(name="Roles", value=" ".join(roles) or "None", inline=False)
         e.set_footer(text=FOOTER)
-        await interaction.response.send_message(embed=e, ephemeral=True)
+        await interaction.followup.send(embed=e, ephemeral=True)
 
     # ------------------------------------------------ infractions
     @infraction.command(name="give", description="Give a staff member an infraction")

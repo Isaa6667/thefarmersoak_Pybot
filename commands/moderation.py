@@ -1,5 +1,4 @@
 import json
-import os
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -9,12 +8,13 @@ from discord.ext import commands
 
 import perms
 from dates import format_duration, parse_duration
+import settings
 
 # ---------------------------------------------------------------------------
 # Config
 # ---------------------------------------------------------------------------
 DATA_FILE = Path("moderation_data.json")    # Warnings + case history
-LOG_CHANNEL_ID = int(os.getenv("MOD_LOG_CHANNEL_ID", "0"))  # Mod log channel
+LOG_CHANNEL_ID = settings.number("MOD_LOG_CHANNEL_ID")  # Mod log channel
 
 EMBED_COLOUR = discord.Colour(0x355E3B)
 FOOTER = "The Farmers Oak | Moderation"
