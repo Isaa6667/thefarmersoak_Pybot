@@ -520,6 +520,14 @@ def service_email() -> str:
         return "the service account"
 
 
+def describe(err: Exception) -> str:
+    """an error as text, even the ones with no message (a timeout prints as nothing otherwise)"""
+    text = str(err).strip()
+    if isinstance(err, (asyncio.TimeoutError, TimeoutError)):
+        return "timed out waiting for a reply" + (f" ({text})" if text else "")
+    return f"{type(err).__name__}: {text}" if text else type(err).__name__
+
+
 def sheet_problem(err: Exception) -> str:
     """what went wrong with the Google Sheet, in words someone can act on"""
     name = type(err).__name__
@@ -547,7 +555,7 @@ def sheet_problem(err: Exception) -> str:
                 "service account and replace the file.")
     if isinstance(err, (ValueError, KeyError)):
         return f"the key file '{SERVICE_ACCOUNT_FILE}' isn't a service account JSON key ({err})."
-    return f"{name}: {err}" if str(err) else name
+    return describe(err)
 
 
 class Sheet:
@@ -696,7 +704,7 @@ class Activity(commands.GroupCog, group_name="activity", group_description="Staf
         if isinstance(error, app_commands.CheckFailure):
             text = str(error)
         elif isinstance(original, roblox.ERRORS):
-            text = f"Couldn't read activity from Roblox: {original}"
+            text = f"Couldn't read activity from Roblox: {describe(original)}"
         else:
             print(f"[activity] {interaction.command and interaction.command.qualified_name}: {original!r}")
             text = "Something went wrong getting activity. Try again in a minute."
@@ -1015,7 +1023,7 @@ class Activity(commands.GroupCog, group_name="activity", group_description="Staf
             if await self.copy_log_once():
                 self.sheet_dirty = True
         except roblox.ERRORS as e:
-            print(f"[activity] couldn't read the log from Roblox: {e}")
+            print(f"[activity] couldn't read the log from Roblox: {describe(e)}")
             return
         except Exception as e:  # keep the loop alive; it tries again shortly
             self.sheet_written = time.monotonic()
@@ -1026,7 +1034,7 @@ class Activity(commands.GroupCog, group_name="activity", group_description="Staf
                 await self.write_sheet()
                 self.report_sheet(None)
             except roblox.ERRORS as e:
-                print(f"[activity] couldn't read activity from Roblox: {e}")
+                print(f"[activity] couldn't read activity from Roblox: {describe(e)}")
             except Exception as e:
                 self.sheet_written = time.monotonic()  # wait SHEET_GAP before trying again
                 self.report_sheet(e)
