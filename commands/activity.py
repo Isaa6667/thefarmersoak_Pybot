@@ -67,6 +67,21 @@ if "/d/" in SHEET_ID:  # the whole link was pasted in: keep just the ID
     SHEET_ID = SHEET_ID.split("/d/", 1)[1].split("/", 1)[0]
 SERVICE_ACCOUNT_FILE = settings.text("GOOGLE_SERVICE_ACCOUNT_FILE")
 DATA_FILE = "activity_data.json"
+# print every step to the console (on by default while activity is being set up; ACTIVITY_DEBUG=false to quieten it)
+DEBUG = settings.text("ACTIVITY_DEBUG", "true").lower() not in ("false", "0", "no", "off")
+
+
+def debug(message: str):
+    if DEBUG:
+        print(f"[activity {datetime.now(dates.UK).strftime('%H:%M:%S')}] {message}", flush=True)
+
+
+def debug_error(where: str, err: BaseException):
+    """an error with its full traceback, so the console shows exactly where it went wrong"""
+    if DEBUG:
+        import traceback
+        debug(f"ERROR in {where}: {describe(err)}")
+        print("".join(traceback.format_exception(type(err), err, err.__traceback__)).rstrip(), flush=True)
 
 COLOUR = discord.Colour(0x355E3B)
 FOOTER = "The Farmers Oak | Activity"
@@ -412,8 +427,11 @@ class ActivityStore:
             params = {"maxPageSize": "256", "filter": f'id.startsWith("{prefix}")'}
             if token:
                 params["pageToken"] = token
+            debug(f"Roblox: listing {store} keys starting '{prefix}' (universe {roblox.UNIVERSE_ID})")
             data = await roblox.request("GET", self.entries(store), params=params) or {}
-            for e in data.get("dataStoreEntries", []):
+            found = data.get("dataStoreEntries", [])
+            debug(f"Roblox: -> {len(found)} keys" + ("" if found else f", reply was: {json.dumps(data)[:300]}"))
+            for e in found:
                 key = e.get("id") or e.get("path", "").rsplit("/", 1)[-1]
                 if key:
                     out.append(key)
@@ -424,6 +442,7 @@ class ActivityStore:
     async def get(self, store: str, key: str) -> dict | None:
         data = await roblox.request("GET", f"{self.entries(store)}/{quote(key, safe='')}", missing_ok=True)
         if not data or data.get("state") == "DELETED":
+            debug(f"Roblox: get {store}/{key} -> {'not found' if not data else 'deleted'}")
             return None
         value = data.get("value")
         if isinstance(value, str):  # some replies carry the value as a JSON string
@@ -431,10 +450,15 @@ class ActivityStore:
                 value = json.loads(value)
             except ValueError:
                 return None
-        return value if isinstance(value, dict) else None
+        if not isinstance(value, dict):
+            debug(f"Roblox: get {store}/{key} -> value isn't a table ({type(value).__name__}): {str(value)[:200]}")
+            return None
+        debug(f"Roblox: get {store}/{key} -> ok ({len(json.dumps(value))} bytes)")
+        return value
 
     async def delete(self, store: str, key: str):
         await roblox.request("DELETE", f"{self.entries(store)}/{quote(key, safe='')}", missing_ok=True)
+        debug(f"Roblox: deleted {store}/{key}")
 
     async def get_many(self, store: str, keys: list[str]) -> list[tuple[str, dict | None]]:
         gate = asyncio.Semaphore(8)
@@ -454,6 +478,8 @@ class ActivityStore:
             self.cache = [v for _, v in found if v and v.get("userId")]
             self.cached_at = time.monotonic()
             self.last_read = (len(keys), len(self.cache))
+            debug(f"staff: {len(keys)} keys listed, {len(self.cache)} records read: "
+                  + ", ".join(f"{r.get('name')} (rank {r.get('rank')})" for r in self.cache[:20]))
             return self.cache
 
     async def live(self) -> list[dict]:
@@ -587,8 +613,11 @@ class Sheet:
 
     def _open(self):
         if self.book is None:
+            debug(f"Sheet: logging in with {SERVICE_ACCOUNT_FILE} as {service_email()}")
             client = gspread.service_account(filename=SERVICE_ACCOUNT_FILE)
+            debug(f"Sheet: opening {SHEET_ID}")
             self.book = client.open_by_key(SHEET_ID)
+            debug(f"Sheet: opened '{self.book.title}', tabs: {[w.title for w in self.book.worksheets()]}")
         return self.book
 
     def forget(self):
@@ -608,9 +637,12 @@ class Sheet:
 
     def _append(self, rows: list[list]):
         if rows:
+            debug(f"Sheet: adding {len(rows)} rows to Log")
             self._tab("Log").append_rows(rows, value_input_option="USER_ENTERED")
+            debug("Sheet: Log done")
 
     def _replace(self, name: str, rows: list[list]):
+        debug(f"Sheet: rewriting {name} with {len(rows)} rows")
         ws = self._tab(name)
         ws.batch_clear([f"A2:Z{max(ws.row_count, 2)}"])
         if rows:
@@ -694,6 +726,15 @@ class Activity(commands.GroupCog, group_name="activity", group_description="Staf
         super().__init__()
 
     async def cog_load(self):
+        debug("starting up with these settings:")
+        debug(f"  ROBLOX_API_KEY {'set (' + str(len(roblox.API_KEY)) + ' characters)' if roblox.API_KEY else 'NOT SET'}")
+        debug(f"  universe {roblox.UNIVERSE_ID}, data stores {STORE} and {LOG_STORE}")
+        debug(f"  report channel {REPORT_CHANNEL_ID or 'none'}, log channel {LOG_CHANNEL_ID or 'none'}")
+        debug(f"  sheet {SHEET_ID or 'NOT SET'}, key file {SERVICE_ACCOUNT_FILE or 'NOT SET'} "
+              f"({'found' if SERVICE_ACCOUNT_FILE and os.path.exists(SERVICE_ACCOUNT_FILE) else 'MISSING'} in {os.getcwd()}), "
+              f"service account {service_email() if SERVICE_ACCOUNT_FILE else '-'}")
+        debug(f"  gspread {'installed' if gspread else 'NOT INSTALLED'}, matplotlib {'installed' if plt else 'NOT INSTALLED'}, "
+              f"sheet {'on' if self.sheet.enabled else 'off'}")
         if roblox.API_KEY:
             self.copy_log.start()
             self.weekly_report.start()
@@ -720,6 +761,7 @@ class Activity(commands.GroupCog, group_name="activity", group_description="Staf
             text = f"Couldn't read activity from Roblox: {describe(original)}"
         else:
             print(f"[activity] {interaction.command and interaction.command.qualified_name}: {original!r}")
+            debug_error(f"/{interaction.command and interaction.command.qualified_name}", original)
             text = "Something went wrong getting activity. Try again in a minute."
         if interaction.response.is_done():
             await interaction.followup.send(text, ephemeral=True)
@@ -981,6 +1023,9 @@ class Activity(commands.GroupCog, group_name="activity", group_description="Staf
         """copy new events from the game to the sheet and the log channel, then delete them in Roblox"""
         keys = sorted(await self.store.keys(LOG_STORE, "batch_"), key=lambda k: (int(k.split("_")[1]) if k.split("_")[1].isdigit() else 0, k))
         channel = self.bot.get_channel(LOG_CHANNEL_ID) if LOG_CHANNEL_ID else None
+        if LOG_CHANNEL_ID and channel is None:
+            debug(f"log channel {LOG_CHANNEL_ID} not found (wrong ID, or the bot can't see it)")
+        debug(f"log: {len(keys)} batches waiting" + (f": {keys[:10]}" if keys else ""))
         if not self.sheet.enabled and channel is None:
             # nowhere to copy to: just tidy up old ones so they don't pile up
             cutoff = time.time() - OLD_LOG_DAYS * 86400
@@ -992,9 +1037,12 @@ class Activity(commands.GroupCog, group_name="activity", group_description="Staf
         copied = 0
         for key, value in await self.store.get_many(LOG_STORE, keys):
             events = (value or {}).get("events") or []
+            debug(f"log: {key} has {len(events)} events: "
+                  + ", ".join(f"{e.get('name')} {e.get('e')}" for e in events[:10]))
             if events:
                 if channel is not None and key not in self.posted:
                     await self.post_events(channel, events)
+                    debug(f"log: posted {key} in #{getattr(channel, 'name', channel)}")
                     self.posted.add(key)  # so a retry after a sheet error doesn't post it again
                 if self.sheet.enabled:
                     await self.sheet.append(log_rows(events))  # if this fails the batch stays and is tried again
@@ -1030,7 +1078,9 @@ class Activity(commands.GroupCog, group_name="activity", group_description="Staf
                 print(f"[activity] read {read} of {listed} staff records from Roblox ({where}).")
 
     async def write_sheet(self):
+        debug("Sheet: updating the Staff, Daily and Ranks tabs")
         await self.sheet.refresh(await self.store.staff(fresh=True))
+        debug("Sheet: all tabs updated")
         self.report_read()
         self.sheet_dirty = False
         self.sheet_written = time.monotonic()
@@ -1054,16 +1104,19 @@ class Activity(commands.GroupCog, group_name="activity", group_description="Staf
     async def copy_log(self):
         """every few seconds: copy anything new from the game, and rewrite the sheet's tabs if it changed"""
         if self.sheet_error and time.monotonic() - self.sheet_written < SHEET_GAP:
+            debug("sync: waiting before trying the sheet again")
             return  # the sheet is broken: don't hammer Google, try again in a bit
         try:
             if await self.copy_log_once():
                 self.sheet_dirty = True
         except roblox.ERRORS as e:
             print(f"[activity] couldn't read the log from Roblox: {describe(e)}")
+            debug_error("reading the log from Roblox", e)
             return
         except Exception as e:  # keep the loop alive; it tries again shortly
             self.sheet_written = time.monotonic()
             self.report_sheet(e)
+            debug_error("copying the log", e)
             return
         if self.sheet.enabled and self.sheet_dirty and time.monotonic() - self.sheet_written >= SHEET_GAP:
             try:
@@ -1071,9 +1124,13 @@ class Activity(commands.GroupCog, group_name="activity", group_description="Staf
                 self.report_sheet(None)
             except roblox.ERRORS as e:
                 print(f"[activity] couldn't read activity from Roblox: {describe(e)}")
+                debug_error("reading staff records from Roblox", e)
             except Exception as e:
                 self.sheet_written = time.monotonic()  # wait SHEET_GAP before trying again
                 self.report_sheet(e)
+                debug_error("updating the sheet", e)
+        elif self.sheet_dirty:
+            debug(f"sync: sheet update due in {max(0, SHEET_GAP - (time.monotonic() - self.sheet_written)):.0f}s")
 
     @tasks.loop(minutes=5)
     async def refresh_sheet(self):
