@@ -13,6 +13,8 @@ hr_data.json
 activity_data.json
 google-service-account.json
 *.tmp
+# damaged data files the bot moved aside (see jsonfile.py)
+*.broken-*
 
 __pycache__/
 *.pyc

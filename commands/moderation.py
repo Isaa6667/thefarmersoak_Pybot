@@ -1,4 +1,3 @@
-import json
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -6,6 +5,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
+import jsonfile
 import perms
 from dates import format_duration, parse_duration
 import settings
@@ -37,22 +37,11 @@ MAX_TIMEOUT = timedelta(days=28)  # Discord's limit
 # JSON storage
 # ---------------------------------------------------------------------------
 def load_data() -> dict:
-    if DATA_FILE.exists():
-        try:
-            data = json.loads(DATA_FILE.read_text())
-            data.setdefault("next_case", 1)
-            data.setdefault("warnings", {})
-            data.setdefault("cases", [])
-            return data
-        except (json.JSONDecodeError, OSError):
-            pass
-    return {"next_case": 1, "warnings": {}, "cases": []}
+    return jsonfile.load(DATA_FILE, {"next_case": 1, "warnings": {}, "cases": []})
 
 
 def save_data(data: dict) -> None:
-    tmp = DATA_FILE.with_suffix(".tmp")
-    tmp.write_text(json.dumps(data, indent=2))
-    tmp.replace(DATA_FILE)
+    jsonfile.save(DATA_FILE, data)
 
 
 def add_case(guild_id: int, action: str, user: discord.abc.User,

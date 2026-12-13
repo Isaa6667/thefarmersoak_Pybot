@@ -11,6 +11,7 @@ on the day their leave starts, and it comes off by itself the day after it ends.
 Saved in loa_data.json.
 """
 import asyncio
+import traceback
 from datetime import date as Date
 
 import discord
@@ -90,22 +91,24 @@ async def tell(client, user_id: int, text: str):
         pass
 
 
-async def set_role(client, r: dict, on: bool):
-    """give or take the LOA role, if one is set up"""
+async def set_role(client, r: dict, on: bool) -> bool:
+    """give or take the LOA role, if one is set up. False only if Discord refused, so it's worth trying again."""
     if not ROLE_ID:
-        return
+        return True
     guild = client.get_guild(r["guild_id"])
     member = guild and guild.get_member(r["user_id"])
     role = guild and guild.get_role(ROLE_ID)
     if not member or not role:
-        return
+        return True  # they've left the server, or there's no LOA role: nothing to retry
     try:
         if on:
             await member.add_roles(role, reason="Leave of absence started")
         else:
             await member.remove_roles(role, reason="Leave of absence over")
+        return True
     except discord.HTTPException as e:
         print(f"[leave] couldn't change the LOA role for {member}: {e}")
+        return False
 
 
 async def decide(interaction: discord.Interaction, num: int, approve: bool, note: str = ""):
@@ -233,6 +236,13 @@ class Leave(commands.GroupCog, group_name="loa", group_description="Leave of abs
     @tasks.loop(minutes=30)
     async def roles(self):
         """put the LOA role on when leave starts, take it off when it's over"""
+        try:
+            await self.update_roles()
+        except Exception as e:  # an error escaping a loop stops it for good, so log it and try again next time
+            print(f"[leave] updating LOA roles failed, trying again in 30 minutes: {type(e).__name__}: {e}")
+            traceback.print_exception(e)
+
+    async def update_roles(self):
         now = today().isoformat()
         changes = []
         async with lock:
@@ -248,11 +258,20 @@ class Leave(commands.GroupCog, group_name="loa", group_description="Leave of abs
                     changes.append((num, r, True))
             if changes:
                 jsonfile.save(DATA_FILE, data)
+        failed = []
         for num, r, on in changes:
-            await set_role(self.bot, r, on)
+            if not await set_role(self.bot, r, on) and on:
+                failed.append(num)
             if not on:
                 await update_post(self.bot, int(num), r)
                 await tell(self.bot, r["user_id"], "Your leave is over, welcome back to The Farmers Oak.")
+        if failed:  # Discord refused the role: mark it not given, so the next run tries again
+            async with lock:
+                data = load()
+                for num in failed:
+                    if num in data["items"]:
+                        data["items"][num]["role_given"] = False
+                jsonfile.save(DATA_FILE, data)
 
     @roles.before_loop
     async def before_roles(self):

@@ -1,11 +1,11 @@
 
-import json
 from pathlib import Path
 
 import discord
 from discord import app_commands
 from discord.ext import commands
 
+import jsonfile
 import perms
 import settings
 
@@ -21,21 +21,15 @@ def get_ids():
 
 
 def load_data():
-    if DATA_FILE.exists():
-        try:
-            return json.loads(DATA_FILE.read_text())
-        except (json.JSONDecodeError, OSError):
-            pass
-
-    return {
+    return jsonfile.load(DATA_FILE, {
         "number": 0,
         "channel_id": None,
         "channel_name": None
-    }
+    })
 
 
 def save_data(data):
-    DATA_FILE.write_text(json.dumps(data, indent=2))
+    jsonfile.save(DATA_FILE, data)
 
 
 async def get_configured_objects(guild):

@@ -35,6 +35,7 @@ import json
 import os
 import re
 import secrets
+import traceback
 from datetime import date as Date, datetime, timedelta
 from urllib.parse import quote
 from zoneinfo import ZoneInfo
@@ -45,6 +46,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands, tasks
 
+import jsonfile
 import perms
 
 # ------------------------------------------------------------------ settings (keep in step with BookingConfig in the game)
@@ -659,8 +661,7 @@ class Bookings(commands.GroupCog, group_name="bookings", group_description="Tabl
             return None
 
     def save_seen(self):
-        with open(SEEN_FILE, "w") as f:
-            json.dump(self.seen, f)
+        jsonfile.save(SEEN_FILE, self.seen)  # temp file first, so a crash mid-save can't wipe it
 
     @tasks.loop(seconds=60)
     async def watch(self):
@@ -671,6 +672,9 @@ class Bookings(commands.GroupCog, group_name="bookings", group_description="Tabl
                 await self.check_changes()
             except (RobloxError, aiohttp.ClientError, asyncio.TimeoutError) as e:
                 print(f"[bookings] watch failed: {e}")
+            except Exception as e:  # an error escaping a loop stops it for good, so log it and try again next minute
+                print(f"[bookings] watch hit a bug, trying again next minute: {type(e).__name__}: {e}")
+                traceback.print_exception(e)
 
     async def check_changes(self):
         keys = []
