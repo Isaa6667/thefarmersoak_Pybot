@@ -47,7 +47,7 @@ class StaffBot(commands.Bot):
             await self.tree.sync()
             print("Synced global commands (may take time to appear)")
 
-bot = StaffBot(command_prefix="!", intents=intents, activity=discord.Game("Staff operations"))
+bot = StaffBot(command_prefix="!", intents=intents, activity=discord.Game("The Farmers Oak"))
 
 @bot.event
 async def on_ready():
