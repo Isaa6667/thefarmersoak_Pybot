@@ -333,6 +333,31 @@ Dates can be `today`, `tomorrow`, `24/12` or `2026-12-24`. All times are UK time
   in game, and `TABLES`, `OPEN_TIME` and the settings at the top of `commands/bookings.py`.
 - Names typed in Discord go through Roblox's text filter before staff see them in game.
 
+## Loyalty points
+
+The pub's loyalty points live in the game (ServerScriptService.LoyalityServer); `/loyalty` shows and changes them from Discord.
+
+| Command | Who | What it does |
+|---|---|---|
+| `/loyalty me` | anyone verified with Bloxlink | your card: points, tier, progress, visits, streak and what you can spend points on |
+| `/loyalty rewards` | anyone | the rewards, tiers and visit bonuses |
+| `/loyalty leaderboard` | anyone | top 10 regulars by lifetime points |
+| `/loyalty check <roblox name>` | staff | someone's card |
+| `/loyalty give` / `/loyalty take` | Management | add or remove points with a reason. The player sees it straight away if they're in game, and it's logged in `LOYALTY_LOG_CHANNEL_ID` |
+
+Tiers (Bronze, Silver, Gold, Platinum) come from lifetime points: everything earned spending in the pub and visiting. Points given with `/loyalty give` can be spent but don't count towards a tier. Rewards, tiers, multipliers and the visit bonus are set in the game in `Workspace.POS_SYSTEM.POS_Config` (`Config.Loyalty`); the bot reads them from the game, so there's nothing to change here.
+
+`ROBLOX_API_KEY` needs these extra permissions for the universe: `universe-datastores.objects:read` and `:update` (on `POS_Loyalty_v1`), `universe.ordered-data-store.scope.entry:read` (on `POS_Loyalty_Lifetime_v1`) and `universe-messaging-service:publish`.
+
+## Role sync
+
+Discord roles that follow Roblox: the group rank, and optionally the loyalty tier. Set `ROLE_SYNC_GROUP` (and `ROLE_SYNC_LOYALTY`) in `.env`, see `.env.example`.
+
+- Everyone is synced every `ROLE_SYNC_MINUTES` (60 by default), and new members 30 seconds after joining.
+- `/sync me` updates your own roles, `/sync member` someone else's (moderators), `/sync all` everyone now (Management).
+- Only the roles listed in those settings are ever added or removed. People the bot can't match to a Roblox account (not verified with Bloxlink, not linked with `/staff roblox`) are left alone.
+- The bot's role must be above the synced roles in Server Settings > Roles.
+
 ## Files the bot saves
 
 The bot keeps its data in JSON files next to `bot.py`. Keep them on a disk that isn't wiped

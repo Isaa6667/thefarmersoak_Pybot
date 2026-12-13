@@ -21,6 +21,8 @@ NEEDS = {
     "shifts": ["SHIFT_CHANNEL_ID"],
     "hr": ["HR_LOG_CHANNEL_ID"],
     "gameban": ["ROBLOX_API_KEY", "MOD_LOG_CHANNEL_ID"],
+    "loyalty": ["ROBLOX_API_KEY"],
+    "rolesync": ["ROLE_SYNC_GROUP"],
 }
 
 
