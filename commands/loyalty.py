@@ -158,7 +158,12 @@ async def card(user_id: int, name: str) -> discord.Embed:
         e.add_field(name="Top tier", value="Nothing left to unlock, thank you for being a regular!", inline=False)
     e.add_field(name="Visits", value=comma(s["visits"]), inline=True)
     e.add_field(name="Streak", value=f"{s['streak']} days (best {s['bestStreak']})", inline=True)
-    ready = [r["name"] for r in info["rewards"] if points >= r["points"]]
+    tier_order = [t["name"] for t in info["tiers"]]
+
+    def unlocked(r):
+        need = r.get("minTier")
+        return not need or need not in tier_order or tier_order.index(tier["name"]) >= tier_order.index(need)
+    ready = [r["name"] for r in info["rewards"] if points >= r["points"] and unlocked(r)]
     if info["rewards"]:
         e.add_field(name="Can spend on", value=", ".join(ready) if ready else "Nothing yet, keep visiting!", inline=True)
     e.set_footer(text="Spend points at the till: ask a member of staff")
@@ -315,8 +320,10 @@ class Loyalty(commands.GroupCog, group_name="loyalty", group_description="The pu
                           description=f"Earn **{info.get('pointsPerPound', 100)} points per £1** spent in the pub. "
                                       f"[Visit the pub]({GAME_LINK})")
         if info["rewards"]:
-            e.add_field(name="Spend points on", inline=False,
-                        value="\n".join(f"**{r['name']}**: {comma(r['points'])} points" for r in info["rewards"]))
+            def line(r):
+                extra = r.get("note") or (f"{r['minTier']} members" if r.get("minTier") else "")
+                return f"**{r['name']}**: {comma(r['points'])} points" + (f" ({extra})" if extra else "")
+            e.add_field(name="Spend points on", inline=False, value="\n".join(line(r) for r in info["rewards"])[:1024])
         e.add_field(name="Tiers (by lifetime points)", inline=False, value="\n".join(
             f"**{t['name']}**: {comma(t['lifetime'])}+" + (f" (+{round((t['multiplier'] - 1) * 100)}% points)" if t["multiplier"] > 1 else "")
             for t in info["tiers"]))
@@ -325,6 +332,10 @@ class Loyalty(commands.GroupCog, group_name="loyalty", group_description="The pu
                      if info.get("streakDays") and info.get("streakBonus") else "")
             e.add_field(name="Visiting", inline=False,
                         value=f"Stay {info.get('dailyMinutes', 10)} minutes a day: +{info['dailyPoints']} points{extra}")
+        if info.get("bonusTimes"):
+            e.add_field(name="Bonus times (UK)", inline=False, value="\n".join(
+                f"**{b['name']}**: {b['day']} {b['from']:02d}:00-{b['to']:02d}:00, x{b['multiplier']:g} points"
+                for b in info["bonusTimes"]))
         await self.say(interaction, embed=e)
 
 
