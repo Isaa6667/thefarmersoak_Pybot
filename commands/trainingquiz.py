@@ -10,6 +10,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
+import jsonfile
 import perms
 import settings
 
@@ -67,7 +68,7 @@ def load_data():
             data = json.load(file)
 
         if not isinstance(data, dict):
-            return default_data()
+            raise ValueError("it doesn't hold the right kind of data")
 
         # Preserve data from the previous version.
         if "attempts" not in data:
@@ -83,7 +84,8 @@ def load_data():
 
         return data
 
-    except (json.JSONDecodeError, OSError):
+    except (ValueError, OSError) as e:
+        jsonfile.move_aside(DATA_FILE, e)
         return default_data()
 
 
