@@ -25,6 +25,8 @@ import perms
 import settings
 
 CHANNEL_ID = settings.number("SHIFT_CHANNEL_ID")
+# where guests book a table, linked in Scheduled Shift posts. Set it to 0 to leave the line out.
+RESERVATIONS_CHANNEL_ID = settings.number("RESERVATIONS_CHANNEL_ID", 1581081799965286503)
 GAME_LINK = os.getenv("GAME_LINK", "https://www.roblox.com/games/122905746336727/The-Farmers-Oak")
 DATA_FILE = "shifts_data.json"
 FOOTER = "The Farmers Oak"
@@ -60,6 +62,13 @@ def game_link_line() -> str:
     return f"**Game Link:** {GAME_LINK}"
 
 
+def reservation_line() -> str:
+    if not RESERVATIONS_CHANNEL_ID:
+        return ""
+    return ("If you would like to make a table reservation for this shift, please do so in "
+            f"<#{RESERVATIONS_CHANNEL_ID}>.\n\n")
+
+
 def join_button() -> discord.ui.Button:
     return discord.ui.Button(label="Join the game", style=discord.ButtonStyle.link, url=GAME_LINK)
 
@@ -83,6 +92,7 @@ def scheduled_embed(guild, num: int, s: dict) -> discord.Embed:
         "We invite all guests to join us for an enjoyable experience. Our staff will be ready to welcome you, "
         "serve refreshments and provide assistance throughout your visit.\n\n"
         f"{game_link_line()}\n\n"
+        f"{reservation_line()}"
         "Press **I'll be there** below if you plan on joining the shift so we can get an idea of attendance!\n\n"
         "We look forward to seeing you at The Farmers Oak!"
     )
