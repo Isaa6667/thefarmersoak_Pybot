@@ -44,6 +44,7 @@ BOOKINGS_CHANNEL_ID=123456789012345678     # staff channel for new and cancelled
 SUGGESTIONS_CHANNEL_ID=123456789012345678  # where /suggest posts ideas
 LOA_CHANNEL_ID=123456789012345678          # where leave requests go for Management
 SHIFT_CHANNEL_ID=123456789012345678        # where shift announcements are posted
+RESERVATIONS_CHANNEL_ID=123456789012345678 # where guests book tables, linked in Scheduled Shift posts (0 = no link)
 HR_LOG_CHANNEL_ID=123456789012345678       # promotions, demotions, infractions and appeals
 
 # Optional
@@ -153,6 +154,7 @@ Management only. Each one posts your announcement as an embed with the server lo
 | `/shift cancel [reason]` | **Shift Cancelled** |
 
 - Times are UK time. The scheduled post also shows each person the time where they are.
+- The scheduled post links the table reservations channel (`RESERVATIONS_CHANNEL_ID`).
 - `schedule` and `start` ping @everyone. Add `ping:False` to post without the ping.
 - If there's a scheduled shift today, `start`, `end` and `cancel` update its post too.
   `cancel` also mentions everyone who said they were coming.
