@@ -23,6 +23,7 @@ NEEDS = {
     "gameban": ["ROBLOX_API_KEY", "MOD_LOG_CHANNEL_ID"],
     "loyalty": ["ROBLOX_API_KEY"],
     "rolesync": ["ROLE_SYNC_GROUP"],
+    "portalsync": ["ROBLOX_API_KEY", "HR_LOG_CHANNEL_ID"],
 }
 
 

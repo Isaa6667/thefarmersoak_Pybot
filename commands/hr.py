@@ -16,6 +16,7 @@ HR: promotions, infractions and staff profiles.
 
 Appeals go to HR_LOG_CHANNEL_ID with Accept and Deny buttons for Management. Accepting one
 revokes the infraction. Everything is logged in HR_LOG_CHANNEL_ID and saved in hr_data.json.
+Infractions, promotions and demotions also go on the website's staff portal (see portalsync.py).
 
 Roblox group ranking: set ROBLOX_GROUP_ID, and give ROBLOX_API_KEY the group:read and group:write
 permissions. The key's owner has to outrank any role the bot gives out.
@@ -30,6 +31,7 @@ from discord.ext import commands
 
 import jsonfile
 import perms
+import portal
 import roblox
 import settings
 
@@ -243,6 +245,8 @@ class AppealDecision(discord.ui.DynamicItem[discord.ui.Button], template=r"hr:de
         e.add_field(name="Decision", value=f"{'Accepted' if accepted else 'Denied'} by {interaction.user.mention}",
                     inline=False)
         await interaction.response.edit_message(embed=e, view=None)
+        if accepted:
+            portal.send_revoke(portal.infraction_id(self.case, inf), "Appeal accepted", interaction.user)
         text = (f"Your appeal for case #{self.case} ({inf['type']}) was accepted, and it's been removed."
                 if accepted else f"Your appeal for case #{self.case} ({inf['type']}) was looked at and denied.")
         await dm(interaction.client, inf["user_id"], embed("Appeal decided", text))
@@ -283,6 +287,17 @@ async def roblox_account(guild_id: int, member) -> dict | None:
     if found:
         return {"id": found[0], "name": found[1], "source": "bloxlink"}
     return None
+
+
+async def tell_portal(guild_id: int, member, external_id: str, kind: str, reason: str, by, at: float):
+    """put it on their record on the website, if the portal is set up and we know their Roblox account"""
+    if not portal.ENABLED:
+        return
+    account = await roblox_account(guild_id, member)
+    if account:
+        portal.send_action(external_id, kind, account["id"], reason, by, at)
+    else:
+        print(f"[hr] no Roblox account found for {member}, so this {kind} isn't on the website")
 
 
 def leave_status(user_id: int) -> str:
@@ -357,13 +372,14 @@ class HR(commands.Cog):
             except roblox.ERRORS as e:
                 roblox_note = f" Their Discord roles changed, but the Roblox rank didn't: {e}"
 
+        at = time.time()
         async with lock:
             data = load()
             data["promotions"].append({
                 "type": "promotion" if promotion else "demotion",
                 "user_id": member.id, "by": interaction.user.id,
                 "gave": give.id if give else None, "took": take.id if take else None,
-                "roblox_rank": roblox_name, "reason": reason, "at": time.time(),
+                "roblox_rank": roblox_name, "reason": reason, "at": at,
             })
             jsonfile.save(DATA_FILE, data)
 
@@ -398,6 +414,9 @@ class HR(commands.Cog):
                 "If you've got questions, have a word with Management."))
 
         await interaction.followup.send(f"{word} {member.mention}.{roblox_note}", ephemeral=True)
+        kind = "promotion" if promotion else "demotion"
+        await tell_portal(interaction.guild_id, member, f"{kind}:{member.id}:{int(at * 1000)}", kind, reason,
+                          interaction.user, at)
 
     @staff.command(name="promote", description="Promote a staff member")
     @app_commands.describe(member="who's being promoted", role="the role they're getting",
@@ -520,6 +539,9 @@ class HR(commands.Cog):
         await interaction.followup.send(
             f"Case #{case}: {type.value.lower()} given to {member.mention}."
             + ("" if told else " Their DMs are closed, so they haven't been told."), ephemeral=True)
+        inf = data["infractions"][str(case)]
+        await tell_portal(interaction.guild_id, member, portal.infraction_id(case, inf), type.value.lower(), reason,
+                          interaction.user, inf["at"])
 
     @infraction.command(name="revoke", description="Take an infraction back")
     @app_commands.describe(case="the case number", reason="why it's being removed")
@@ -546,6 +568,7 @@ class HR(commands.Cog):
         log.add_field(name="Reason", value=inf["revoke_reason"], inline=False)
         await post(self.bot, LOG_CHANNEL_ID, log)
         await interaction.followup.send(f"Case #{case} revoked.", ephemeral=True)
+        portal.send_revoke(portal.infraction_id(case, inf), inf["revoke_reason"], interaction.user)
 
     @infraction.command(name="view", description="Look up an infraction by its case number")
     @app_commands.describe(case="the case number")
