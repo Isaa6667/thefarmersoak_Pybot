@@ -11,6 +11,7 @@ loa_data.json
 shifts_data.json
 hr_data.json
 activity_data.json
+portal_data.json
 google-service-account.json
 *.tmp
 # damaged data files the bot moved aside (see jsonfile.py)

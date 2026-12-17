@@ -104,6 +104,7 @@ so to add a feature you just drop a new file in there.
 | `shifts.py` | Shift announcements: scheduled, starting, finished and cancelled |
 | `hr.py` | Promotions, demotions, infractions with appeals, staff profiles, Roblox group ranking |
 | `activity.py` | Staff activity from the game: stats per person, per rank and for everyone, with charts and a Google Sheet |
+| `portalsync.py` | Links HR with the staff portal on the website |
 | `gameban.py` | Banning people from the Roblox game |
 | `moderation.py` | Warnings, timeouts, kicks, bans, case numbers and mod logs |
 | `documents.py` | The embed with links to the staff handbook and pub documents |
@@ -197,6 +198,18 @@ the person themselves.
 4. When promoting or demoting, pick their new rank from the `roblox_rank` list.
 
 `/staff profile` shows their Roblox account too, marked "(Bloxlink)" when it came from there.
+
+### Website staff portal
+
+When Management logs or revokes an action on the website, the bot DMs the staff member and posts it in
+`HR_LOG_CHANNEL_ID` (or `PORTAL_LOG_CHANNEL_ID` if you set one). Infractions, promotions and demotions
+given in Discord go on the portal too. Moderation commands (`/warn`, `/kick`...) and leave don't.
+
+1. Make a key: `python -c "import secrets; print(secrets.token_urlsafe(48))"`
+2. Add it as `PORTAL_BOT_KEY` in Cloudflare Pages **and** in the bot's `.env`, then restart the bot.
+
+The bot needs to know each person's Roblox account (Bloxlink or `/staff roblox`), and they need to be in the
+portal's staff directory. If the website is down, the bot keeps trying until it's back.
 
 ### Game bans
 
@@ -376,4 +389,5 @@ so they never end up on GitHub.
 | `loa_data.json` | Leave requests and decisions |
 | `shifts_data.json` | Scheduled shifts and who signed up |
 | `hr_data.json` | Infractions, appeals, promotion history and linked Roblox accounts |
+| `portal_data.json` | What's waiting to go to the website, and which website actions have been sent |
 | `activity_data.json` | When the weekly activity report was last posted |
