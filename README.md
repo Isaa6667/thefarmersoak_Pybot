@@ -205,8 +205,8 @@ When Management logs or revokes an action on the website, the bot DMs the staff 
 `HR_LOG_CHANNEL_ID` (or `PORTAL_LOG_CHANNEL_ID` if you set one). Infractions, promotions and demotions
 given in Discord go on the portal too. Moderation commands (`/warn`, `/kick`...) and leave don't.
 
-1. Make a key: `python -c "import secrets; print(secrets.token_urlsafe(48))"`
-2. Add it as `PORTAL_BOT_KEY` in Cloudflare Pages **and** in the bot's `.env`, then restart the bot.
+There's nothing to set up if the website and the bot use the same `ROBLOX_API_KEY`. If they don't, put the same
+long random key in `PORTAL_BOT_KEY` in Cloudflare Pages and in the bot's `.env`.
 
 The bot needs to know each person's Roblox account (Bloxlink or `/staff roblox`), and they need to be in the
 portal's staff directory. If the website is down, the bot keeps trying until it's back.

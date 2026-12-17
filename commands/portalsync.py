@@ -5,7 +5,7 @@ Website to Discord: when Management logs or revokes an action in the portal, the
 and it's posted in PORTAL_LOG_CHANNEL_ID (or HR_LOG_CHANNEL_ID if that isn't set).
 Discord to website: infractions, revokes, accepted appeals, promotions and demotions show up in the portal.
 
-It checks every 20 seconds. Set PORTAL_BOT_KEY in .env to switch it on (see the README).
+It checks every 20 seconds, and uses ROBLOX_API_KEY to sign in to the website (see portal.py).
 """
 import time
 from datetime import date
@@ -100,7 +100,7 @@ class PortalSync(commands.Cog):
 
     async def cog_load(self):
         if not portal.ENABLED:
-            print("[portal] PORTAL_BOT_KEY isn't set, so the website and Discord aren't linked.")
+            print("[portal] there's no ROBLOX_API_KEY or PORTAL_BOT_KEY, so the website and Discord aren't linked.")
             return
         self.session = aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=20))
         self.sync.start()

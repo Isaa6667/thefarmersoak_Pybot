@@ -2,9 +2,12 @@
 Talking to the staff portal on the website. Used by HR (to send infractions and promotions there)
 and commands/portalsync.py (which does the sending, and picks up what's logged on the website).
 
-Needs PORTAL_BOT_KEY in .env, the same key as PORTAL_BOT_KEY in Cloudflare Pages.
+The bot signs in with a key worked out from ROBLOX_API_KEY, which the website has too, so there's nothing to
+set up. If the two use different Roblox keys, set the same PORTAL_BOT_KEY in .env and in Cloudflare Pages.
 """
 import asyncio
+import hashlib
+import hmac
 
 import aiohttp
 
@@ -12,9 +15,20 @@ import jsonfile
 import settings
 
 URL = settings.text("PORTAL_URL", "https://thefarmersoak.co.uk").rstrip("/")
-KEY = settings.text("PORTAL_BOT_KEY")
+KEY_PURPOSE = b"farmers-oak-portal-bot-v1"
 DATA_FILE = "portal_data.json"
 
+
+def make_key() -> str:
+    own = settings.text("PORTAL_BOT_KEY")
+    shared = settings.text("ROBLOX_API_KEY")
+    if own or len(shared) < 32:
+        return own
+    # one-way, so the Roblox key itself is never sent. functions/_shared/bot.js on the website does the same sum
+    return hmac.new(shared.encode(), KEY_PURPOSE, hashlib.sha256).hexdigest()
+
+
+KEY = make_key()
 ENABLED = bool(KEY) and URL.startswith(("https://", "http://localhost", "http://127.0.0.1"))
 
 
