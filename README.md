@@ -179,8 +179,9 @@ Management only. Each one posts your announcement as an embed with the server lo
   The staff member gets a DM with an **Appeal** button.
 - Appeals go to `HR_LOG_CHANNEL_ID` with **Accept** and **Deny** buttons. Accepting removes the infraction.
 - `/infraction revoke <case> <reason>` removes one, and `/infraction view <case>` looks one up.
-- Infractions only record what happened. A demotion or termination doesn't change anyone's roles
-  by itself, so use `/staff demote` or remove their roles as well.
+- A termination removes the member's linked Roblox account from the group when `ROBLOX_GROUP_ID`,
+  `ROBLOX_API_KEY` and their Roblox account link are available. It does not remove Discord roles;
+  handle those separately. Other infractions don't change roles, so use `/staff demote` as needed.
 
 **Profiles:** `/staff profile [member]` shows their rank, roles, when they joined, their Roblox account,
 whether they're on leave, and their recent promotions. Infractions only show to Management and to

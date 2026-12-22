@@ -132,6 +132,19 @@ class RobloxGroup:
                 print(f"[hr] couldn't take Roblox role {old} off {user_id}: {e}")
         return next((r.get("displayName") for r in await self.roles() if str(r.get("id")) == str(role_id)), role_id)
 
+    async def remove_member(self, user_id: int):
+        """remove someone from the group, leaving them as a guest."""
+        data = await roblox.request("GET", f"{self.BASE}/{GROUP_ID}/memberships",
+                                    params={"filter": f"user == 'users/{user_id}'", "maxPageSize": "10"})
+        memberships = data.get("groupMemberships", [])
+        if not memberships:
+            raise roblox.RobloxError("They aren't in the Roblox group.")
+        membership_path = memberships[0].get("path")
+        if not membership_path or not membership_path.startswith(f"groups/{GROUP_ID}/memberships/"):
+            raise roblox.RobloxError("Roblox didn't return a usable group membership ID.")
+        membership_id = membership_path.rsplit("/", 1)[-1]
+        await roblox.request("DELETE", f"{self.BASE}/{GROUP_ID}/memberships/{membership_id}")
+
 
 group = RobloxGroup()
 
@@ -514,6 +527,20 @@ class HR(commands.Cog):
             return
         await interaction.response.defer(ephemeral=True)
         reason = reason.strip()[:500]
+        roblox_note = ""
+        if type.value == "Termination":
+            if not group.enabled:
+                roblox_note = " Roblox group removal wasn't done because ranking isn't configured."
+            else:
+                account = await roblox_account(interaction.guild_id, member)
+                if not account:
+                    roblox_note = " Roblox group removal wasn't done because I couldn't find their linked account."
+                else:
+                    try:
+                        await group.remove_member(account["id"])
+                        roblox_note = f" Removed **{account['name']}** from the Roblox group."
+                    except roblox.ERRORS as e:
+                        roblox_note = f" Roblox group removal failed: {e}"
         async with lock:
             data = load()
             case = data["next_case"]
@@ -538,6 +565,7 @@ class HR(commands.Cog):
         await post(self.bot, LOG_CHANNEL_ID, log)
         await interaction.followup.send(
             f"Case #{case}: {type.value.lower()} given to {member.mention}."
+            + roblox_note
             + ("" if told else " Their DMs are closed, so they haven't been told."), ephemeral=True)
         inf = data["infractions"][str(case)]
         await tell_portal(interaction.guild_id, member, portal.infraction_id(case, inf), type.value.lower(), reason,
