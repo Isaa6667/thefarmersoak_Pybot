@@ -3,7 +3,7 @@ Keeps Discord and the website's staff portal in step. There are no commands in h
 
 Website to Discord: when Management logs or revokes an action in the portal, the staff member gets a DM
 and it's posted in PORTAL_LOG_CHANNEL_ID (or HR_LOG_CHANNEL_ID if that isn't set).
-Discord to website: infractions, revokes, accepted appeals, promotions and demotions show up in the portal.
+Discord to website: infractions, revokes, accepted appeals and promotions show up in the portal.
 
 It checks every 20 seconds, and uses ROBLOX_API_KEY to sign in to the website (see portal.py).
 """

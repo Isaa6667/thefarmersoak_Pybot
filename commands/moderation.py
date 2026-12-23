@@ -152,7 +152,8 @@ async def try_dm(user: discord.abc.User, embed: discord.Embed) -> bool:
 # ---------------------------------------------------------------------------
 # Cog
 # ---------------------------------------------------------------------------
-class Moderation(commands.Cog):
+@app_commands.guild_only()
+class Moderation(commands.GroupCog, group_name="mod", group_description="Warnings, timeouts, kicks, bans and case logs"):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
 
@@ -173,7 +174,6 @@ class Moderation(commands.Cog):
     # ---------------- Warn ----------------
     @app_commands.command(name="warn", description="Warn a member and DM them")
     @app_commands.describe(member="Member to warn", reason="Reason for the warning")
-    @app_commands.guild_only()
     @perms.mod_only()
     async def warn(self, interaction: discord.Interaction, member: discord.Member, reason: str):
         if err := hierarchy_error(interaction, member):
@@ -190,7 +190,6 @@ class Moderation(commands.Cog):
     # ---------------- Warnings ----------------
     @app_commands.command(name="warnings", description="View a member's warnings")
     @app_commands.describe(member="Member to check")
-    @app_commands.guild_only()
     @perms.mod_only()
     async def warnings(self, interaction: discord.Interaction, member: discord.User):
         warns = get_warnings(interaction.guild.id, member.id)
@@ -214,9 +213,8 @@ class Moderation(commands.Cog):
 
     # ---------------- Remove warning ----------------
     @app_commands.command(name="removewarning", description="Remove a single warning by its ID")
-    @app_commands.describe(member="Member the warning belongs to", warning_id="Warning ID (shown in /warnings)",
+    @app_commands.describe(member="Member the warning belongs to", warning_id="Warning ID (shown in /mod warnings)",
                            reason="Why it's being removed")
-    @app_commands.guild_only()
     @perms.mod_only()
     async def removewarning(self, interaction: discord.Interaction, member: discord.User,
                             warning_id: int, reason: str = "No reason provided"):
@@ -247,7 +245,6 @@ class Moderation(commands.Cog):
     # ---------------- Clear warnings ----------------
     @app_commands.command(name="clearwarnings", description="Remove all warnings from a member")
     @app_commands.describe(member="Member to clear", reason="Why they're being cleared")
-    @app_commands.guild_only()
     @perms.mod_only()
     async def clearwarnings(self, interaction: discord.Interaction, member: discord.User,
                             reason: str = "No reason provided"):
@@ -267,7 +264,6 @@ class Moderation(commands.Cog):
     @app_commands.command(name="timeout", description="Timeout (mute) a member")
     @app_commands.describe(member="Member to timeout", duration="e.g. 10m, 2h, 1d, 1d12h (max 28d)",
                            reason="Reason for the timeout")
-    @app_commands.guild_only()
     @perms.mod_only()
     async def timeout(self, interaction: discord.Interaction, member: discord.Member,
                       duration: str, reason: str = "No reason provided"):
@@ -297,7 +293,6 @@ class Moderation(commands.Cog):
     # ---------------- Untimeout ----------------
     @app_commands.command(name="untimeout", description="Remove a member's timeout")
     @app_commands.describe(member="Member to untimeout", reason="Reason")
-    @app_commands.guild_only()
     @perms.mod_only()
     async def untimeout(self, interaction: discord.Interaction, member: discord.Member,
                         reason: str = "No reason provided"):
@@ -319,7 +314,6 @@ class Moderation(commands.Cog):
     # ---------------- Kick ----------------
     @app_commands.command(name="kick", description="Kick a member from the server")
     @app_commands.describe(member="Member to kick", reason="Reason for the kick")
-    @app_commands.guild_only()
     @perms.mod_only()
     async def kick(self, interaction: discord.Interaction, member: discord.Member,
                    reason: str = "No reason provided"):
@@ -347,7 +341,6 @@ class Moderation(commands.Cog):
         app_commands.Choice(name="Last 24 hours", value=86400),
         app_commands.Choice(name="Last 7 days", value=604800),
     ])
-    @app_commands.guild_only()
     @perms.mod_only()
     async def ban(self, interaction: discord.Interaction, user: discord.User,
                   reason: str = "No reason provided", delete_messages: int = 0):
@@ -374,7 +367,6 @@ class Moderation(commands.Cog):
     # ---------------- Unban ----------------
     @app_commands.command(name="unban", description="Unban a user by their ID")
     @app_commands.describe(user_id="The user's Discord ID", reason="Reason for the unban")
-    @app_commands.guild_only()
     @perms.mod_only()
     async def unban(self, interaction: discord.Interaction, user_id: str, reason: str = "No reason provided"):
         if not user_id.isdigit():
@@ -394,7 +386,6 @@ class Moderation(commands.Cog):
     # ---------------- Case lookup ----------------
     @app_commands.command(name="case", description="Look up a moderation case")
     @app_commands.describe(case_id="Case number")
-    @app_commands.guild_only()
     @perms.mod_only()
     async def case(self, interaction: discord.Interaction, case_id: int):
         case = next((c for c in load_data()["cases"]
@@ -413,9 +404,8 @@ class Moderation(commands.Cog):
         await interaction.response.send_message(embed=embed, ephemeral=True)
 
     # ---------------- Mod history ----------------
-    @app_commands.command(name="modlogs", description="View every moderation action taken on a user")
+    @app_commands.command(name="history", description="View every moderation action taken on a user")
     @app_commands.describe(member="User to look up")
-    @app_commands.guild_only()
     @perms.mod_only()
     async def modlogs(self, interaction: discord.Interaction, member: discord.User):
         cases = [c for c in load_data()["cases"]
