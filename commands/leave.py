@@ -22,19 +22,15 @@ import jsonfile
 import perms
 from dates import parse_date, today
 import settings
+import style
 
 CHANNEL_ID = settings.number("LOA_CHANNEL_ID")
 ROLE_ID = settings.number("LOA_ROLE_ID")
 DATA_FILE = "loa_data.json"
 MAX_DAYS = 90
-FOOTER = "The Farmers Oak | Leave"
+SECTION = "Leave"
 
-COLOURS = {
-    "pending": discord.Colour(0xD69628),
-    "approved": discord.Colour(0x3B8C4A),
-    "denied": discord.Colour(0xBE3C32),
-    "ended": discord.Colour.light_grey(),
-}
+COLOURS = {"pending": style.AMBER, "approved": style.SUCCESS, "denied": style.RED, "ended": style.GREY}
 STATUS_TEXT = {"pending": "Waiting for Management", "approved": "Approved", "denied": "Denied", "ended": "Ended"}
 
 lock = asyncio.Lock()
@@ -51,7 +47,7 @@ def nice(day: str) -> str:
 
 def leave_embed(num: int, r: dict) -> discord.Embed:
     days = (Date.fromisoformat(r["end"]) - Date.fromisoformat(r["start"])).days + 1
-    e = discord.Embed(title=f"Leave request #{num}", colour=COLOURS[r["status"]])
+    e = style.embed(f"Leave request #{num}", colour=COLOURS[r["status"]], section=SECTION)
     e.add_field(name="Who", value=f"<@{r['user_id']}>")
     e.add_field(name="Away", value=f"{nice(r['start'])} to {nice(r['end'])} ({days} day{'s' if days != 1 else ''})")
     e.add_field(name="Reason", value=r["reason"] or "Not given", inline=False)
@@ -61,7 +57,6 @@ def leave_embed(num: int, r: dict) -> discord.Embed:
     if r.get("note"):
         status += f"\n{r['note']}"
     e.add_field(name="Status", value=status, inline=False)
-    e.set_footer(text=FOOTER)
     return e
 
 
@@ -320,12 +315,11 @@ class Leave(commands.GroupCog, group_name="loa", group_description="Leave of abs
                 soon.append(line)
             elif r["status"] == "pending":
                 waiting.append(f"{line}  (#{num})")
-        e = discord.Embed(title="Leave of absence", colour=discord.Colour(0x355E3B))
+        e = style.embed("Leave of absence", section=SECTION)
         e.add_field(name="Away now", value="\n".join(away)[:1024] or "Nobody", inline=False)
         e.add_field(name="Coming up", value="\n".join(soon)[:1024] or "Nothing booked", inline=False)
         if perms.is_management(interaction.user):
             e.add_field(name="Waiting for a decision", value="\n".join(waiting)[:1024] or "None", inline=False)
-        e.set_footer(text=FOOTER)
         await interaction.response.send_message(embed=e, ephemeral=True)
 
 

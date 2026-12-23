@@ -3,8 +3,7 @@ from discord import app_commands
 from discord.ext import commands
 
 import perms
-
-EMBED_COLOUR = discord.Colour(0x355E3B)
+import style
 
 def doc(file_id: str) -> str:
     return f"https://docs.google.com/document/d/{file_id}/view"
@@ -88,16 +87,16 @@ DOCUMENTS = {
 
 
 def build_documents_embed() -> discord.Embed:
-    embed = discord.Embed(
-        title="The Farmers Oak | Documents",
-        description=(
+    embed = style.embed(
+        "Staff documents",
+        (
             "Below you will find every official document for The Farmers Oak, sorted by section. "
             "Click a document's name to open it.\n\n"
             "All staff must read the Staff Handbook documents before working their first shift, "
             "and should check back regularly as documents are updated. The Premises Documents "
             "are part of the roleplay and are not real licences or certificates."
         ),
-        colour=EMBED_COLOUR,
+        section="Documents",
     )
 
     for section, docs in DOCUMENTS.items():
@@ -114,7 +113,6 @@ def build_documents_embed() -> discord.Embed:
         ),
         inline=False,
     )
-    embed.set_footer(text="The Farmers Oak | Country Pub & Kitchen")
     return embed
 
 

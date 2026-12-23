@@ -3,8 +3,7 @@ HR: promotions, infractions and staff profiles.
 
 /staff promote <member> <role>     Management: give a role (optionally take one away and set their
                                    Roblox group rank), DM them, announce it and log it
-/staff demote <member> <role>      Management: take a role away (optionally give a lower one and set
-                                   their Roblox group rank), DM them and log it
+/staff robloxsetrank <member> <rank>  Management: set someone's Roblox group rank on its own, and log it
 /staff profile [member]            staff: rank, roles, Roblox account, leave, promotions and infractions
 /staff roblox <member> <username>  Management: link someone's Roblox account by hand. Not needed for
                                    anyone verified with Bloxlink, if BLOXLINK_API_KEY is set.
@@ -16,13 +15,12 @@ HR: promotions, infractions and staff profiles.
 
 Appeals go to HR_LOG_CHANNEL_ID with Accept and Deny buttons for Management. Accepting one
 revokes the infraction. Everything is logged in HR_LOG_CHANNEL_ID and saved in hr_data.json.
-Infractions, promotions and demotions also go on the website's staff portal (see portalsync.py).
+Infractions and promotions also go on the website's staff portal (see portalsync.py).
 
 Roblox group ranking: set ROBLOX_GROUP_ID, and give ROBLOX_API_KEY the group:read and group:write
 permissions. The key's owner has to outrank any role the bot gives out.
 """
 import asyncio
-import os
 import time
 
 import discord
@@ -34,15 +32,16 @@ import perms
 import portal
 import roblox
 import settings
+import style
 
 LOG_CHANNEL_ID = settings.number("HR_LOG_CHANNEL_ID")
 PROMOTIONS_CHANNEL_ID = settings.number("PROMOTIONS_CHANNEL_ID")
 GROUP_ID = settings.text("ROBLOX_GROUP_ID")
 DATA_FILE = "hr_data.json"
-COLOUR = discord.Colour(0x355E3B)
-FOOTER = "The Farmers Oak | HR"
+SECTION = "HR"
 
 INFRACTION_TYPES = ["Warning", "Strike", "Demotion", "Termination"]
+INFRACTION_COLOURS = {"Warning": style.AMBER, "Strike": style.AMBER, "Demotion": style.RED, "Termination": style.RED}
 
 lock = asyncio.Lock()
 
@@ -51,10 +50,9 @@ def load():
     return jsonfile.load(DATA_FILE, {"next_case": 1, "infractions": {}, "promotions": [], "roblox": {}})
 
 
-def embed(title: str, description: str | None = None) -> discord.Embed:
-    e = discord.Embed(title=title, description=description, colour=COLOUR)
-    e.set_footer(text=FOOTER)
-    return e
+def embed(title: str, description: str | None = None, colour: discord.Colour = style.GREEN,
+          log: bool = False) -> discord.Embed:
+    return style.embed(title, description, colour=colour, section=SECTION, log=log)
 
 
 def short_date(ts: float) -> str:
@@ -215,7 +213,7 @@ class AppealForm(discord.ui.Modal, title="Appeal an infraction"):
                 return
             inf["appeal"] = {"text": self.reason.value.strip(), "status": "pending", "at": time.time()}
             jsonfile.save(DATA_FILE, data)
-        e = embed(f"Appeal for case #{self.case}")
+        e = embed(f"Appeal | Case #{self.case}", colour=style.AMBER, log=True)
         e.add_field(name="From", value=f"<@{inf['user_id']}>")
         e.add_field(name="Infraction", value=f"{inf['type']}: {inf['reason']}"[:1024], inline=False)
         e.add_field(name="Their appeal", value=inf["appeal"]["text"][:1024], inline=False)
@@ -255,6 +253,7 @@ class AppealDecision(discord.ui.DynamicItem[discord.ui.Button], template=r"hr:de
             jsonfile.save(DATA_FILE, data)
 
         e = interaction.message.embeds[0]
+        e.colour = style.SUCCESS if accepted else style.RED
         e.add_field(name="Decision", value=f"{'Accepted' if accepted else 'Denied'} by {interaction.user.mention}",
                     inline=False)
         await interaction.response.edit_message(embed=e, view=None)
@@ -262,7 +261,7 @@ class AppealDecision(discord.ui.DynamicItem[discord.ui.Button], template=r"hr:de
             portal.send_revoke(portal.infraction_id(self.case, inf), "Appeal accepted", interaction.user)
         text = (f"Your appeal for case #{self.case} ({inf['type']}) was accepted, and it's been removed."
                 if accepted else f"Your appeal for case #{self.case} ({inf['type']}) was looked at and denied.")
-        await dm(interaction.client, inf["user_id"], embed("Appeal decided", text))
+        await dm(interaction.client, inf["user_id"], embed("Appeal decided", text, style.SUCCESS if accepted else style.RED, log=True))
 
 
 # ---------------------------------------------------------------- sending things
@@ -338,98 +337,38 @@ class HR(commands.Cog):
         self.bot.remove_dynamic_items(AppealButton, AppealDecision)
         await roblox.close()
 
-    staff = app_commands.Group(name="staff", description="Promotions, demotions and staff profiles", guild_only=True)
+    staff = app_commands.Group(name="staff", description="Promotions, Roblox ranks and staff profiles", guild_only=True)
     infraction = app_commands.Group(name="infraction", description="Staff infractions", guild_only=True)
 
-    # ------------------------------------------------ promotions
-    async def change_rank(self, interaction, member, give, take, roblox_rank, reason, promotion: bool):
-        problem = target_problem(interaction, member)
-        for role in (give, take):
-            problem = problem or (role_problem(interaction, role) if role else None)
-        if promotion and give in member.roles:
-            problem = problem or f"{member.mention} already has {give.mention}."
-        if not promotion and take not in member.roles:
-            problem = problem or f"{member.mention} doesn't have {take.mention}."
-        if roblox_rank and not group.enabled:
-            problem = problem or "Roblox ranking isn't set up. Add ROBLOX_GROUP_ID to .env."
-        if problem:
-            await interaction.response.send_message(problem, ephemeral=True)
-            return
-
-        await interaction.response.defer(ephemeral=True)
-        link = None
-        if roblox_rank:
-            link = await roblox_account(interaction.guild_id, member)
-            if not link:
-                await interaction.followup.send(
-                    f"I can't find {member.mention}'s Roblox account. They need to verify with Bloxlink, "
-                    "or you can link it with `/staff roblox`.", ephemeral=True)
-                return
-        word = "Promoted" if promotion else "Demoted"
+    # ------------------------------------------------ promotions and Roblox ranks
+    async def find_rank(self, interaction, value: str | None) -> dict | None:
+        """the group role picked (or typed) for a rank option. Says what's wrong and returns None if it's no good.
+        Call it after deferring: looking the ranks up can take Roblox a moment."""
+        if not group.enabled:
+            await interaction.followup.send("Roblox ranking isn't set up. Add ROBLOX_GROUP_ID to .env.", ephemeral=True)
+            return None
         try:
-            if give:
-                await member.add_roles(give, reason=f"{word} by {interaction.user}: {reason}")
-            if take and take in member.roles:
-                await member.remove_roles(take, reason=f"{word} by {interaction.user}: {reason}")
-        except discord.Forbidden:
-            await interaction.followup.send("I'm not allowed to change their roles. Check my role is above theirs.",
-                                            ephemeral=True)
-            return
+            roles = await group.roles()
+        except roblox.ERRORS as e:
+            print(f"[hr] couldn't load the Roblox group's ranks: {e}")
+            await interaction.followup.send("Roblox isn't answering right now, try again in a minute.", ephemeral=True)
+            return None
+        typed = value.strip().lower()
+        for r in roles:
+            if r.get("rank", 0) in (0, 255):
+                continue  # guests and the owner can't be given out
+            if typed in (str(r.get("id")), str(r.get("displayName", "")).lower()):
+                return r
+        await interaction.followup.send("That isn't a rank in the Roblox group. Pick one from the list.", ephemeral=True)
+        return None
 
-        roblox_note = ""
-        roblox_name = None
-        if roblox_rank:
-            try:
-                roblox_name = await group.set_rank(link["id"], roblox_rank)
-                roblox_note = f" Their Roblox rank is now **{roblox_name}**."
-            except roblox.ERRORS as e:
-                roblox_note = f" Their Discord roles changed, but the Roblox rank didn't: {e}"
-
-        at = time.time()
-        async with lock:
-            data = load()
-            data["promotions"].append({
-                "type": "promotion" if promotion else "demotion",
-                "user_id": member.id, "by": interaction.user.id,
-                "gave": give.id if give else None, "took": take.id if take else None,
-                "roblox_rank": roblox_name, "reason": reason, "at": at,
-            })
-            jsonfile.save(DATA_FILE, data)
-
-        changes = []
-        if give:
-            changes.append(f"Given {give.mention}")
-        if take:
-            changes.append(f"Removed {take.mention}")
-        if roblox_name:
-            changes.append(f"Roblox rank: {roblox_name}")
-
-        log = embed(f"{word}: {member.display_name}")
-        log.add_field(name="Staff member", value=member.mention)
-        log.add_field(name="By", value=interaction.user.mention)
-        log.add_field(name="Changes", value="\n".join(changes), inline=False)
-        log.add_field(name="Reason", value=reason, inline=False)
-        await post(self.bot, LOG_CHANNEL_ID, log)
-
-        if promotion:
-            new = give.name
-            await dm(self.bot, member.id, embed(
-                "You've been promoted",
-                f"Congratulations, you've been promoted to **{new}** at The Farmers Oak.\n\n**Reason:** {reason}"))
-            if PROMOTIONS_CHANNEL_ID:
-                await post(self.bot, PROMOTIONS_CHANNEL_ID, embed(
-                    "Promotion", f"Congratulations to {member.mention}, who has been promoted to {give.mention}!\n\n{reason}"))
-        else:
-            await dm(self.bot, member.id, embed(
-                "You've been demoted",
-                "You've been demoted at The Farmers Oak"
-                + (f" to **{give.name}**" if give else "") + f".\n\n**Reason:** {reason}\n\n"
-                "If you've got questions, have a word with Management."))
-
-        await interaction.followup.send(f"{word} {member.mention}.{roblox_note}", ephemeral=True)
-        kind = "promotion" if promotion else "demotion"
-        await tell_portal(interaction.guild_id, member, f"{kind}:{member.id}:{int(at * 1000)}", kind, reason,
-                          interaction.user, at)
+    async def roblox_link(self, interaction, member) -> dict | None:
+        link = await roblox_account(interaction.guild_id, member)
+        if not link:
+            await interaction.followup.send(
+                f"I can't find {member.mention}'s Roblox account. They need to verify with Bloxlink, "
+                "or you can link it with `/staff roblox`.", ephemeral=True)
+        return link
 
     @staff.command(name="promote", description="Promote a staff member")
     @app_commands.describe(member="who's being promoted", role="the role they're getting",
@@ -439,17 +378,118 @@ class HR(commands.Cog):
     @perms.management_only()
     async def promote(self, interaction: discord.Interaction, member: discord.Member, role: discord.Role,
                       reason: str, remove: discord.Role | None = None, roblox_rank: str | None = None):
-        await self.change_rank(interaction, member, role, remove, roblox_rank, reason.strip()[:500], True)
+        reason = reason.strip()[:500]
+        problem = target_problem(interaction, member)
+        for r in (role, remove):
+            problem = problem or (role_problem(interaction, r) if r else None)
+        if role in member.roles:
+            problem = problem or f"{member.mention} already has {role.mention}."
+        if problem:
+            await interaction.response.send_message(problem, ephemeral=True)
+            return
+        await interaction.response.defer(ephemeral=True)
+        rank = None
+        if roblox_rank:
+            rank = await self.find_rank(interaction, roblox_rank)
+            if not rank:
+                return
+        link = None
+        if rank:
+            link = await self.roblox_link(interaction, member)
+            if not link:
+                return
+        try:
+            await member.add_roles(role, reason=f"Promoted by {interaction.user}: {reason}")
+            if remove and remove in member.roles:
+                await member.remove_roles(remove, reason=f"Promoted by {interaction.user}: {reason}")
+        except discord.Forbidden:
+            await interaction.followup.send("I'm not allowed to change their roles. Check my role is above theirs.",
+                                            ephemeral=True)
+            return
 
-    @staff.command(name="demote", description="Demote a staff member")
-    @app_commands.describe(member="who's being demoted", role="the role being taken off them",
-                           give="a lower role to give them instead",
-                           roblox_rank="their new rank in the Roblox group", reason="why")
-    @app_commands.autocomplete(roblox_rank=rank_choices)
+        roblox_note = ""
+        roblox_name = None
+        if rank:
+            try:
+                roblox_name = await group.set_rank(link["id"], str(rank["id"]))
+                roblox_note = f" Their Roblox rank is now **{roblox_name}**."
+            except roblox.ERRORS as e:
+                print(f"[hr] Roblox rank change failed for {member}: {e}")
+                roblox_note = " Their Discord roles changed, but the Roblox rank didn't. Try `/staff robloxsetrank`."
+
+        at = time.time()
+        async with lock:
+            data = load()
+            data["promotions"].append({
+                "type": "promotion", "user_id": member.id, "by": interaction.user.id,
+                "gave": role.id, "took": remove.id if remove else None,
+                "roblox_rank": roblox_name, "reason": reason, "at": at,
+            })
+            jsonfile.save(DATA_FILE, data)
+
+        changes = [f"Given {role.mention}"]
+        if remove:
+            changes.append(f"Removed {remove.mention}")
+        if roblox_name:
+            changes.append(f"Roblox rank: {roblox_name}")
+
+        log = embed(f"Promoted | {member.display_name}", colour=style.SUCCESS, log=True)
+        log.add_field(name="Staff member", value=member.mention)
+        log.add_field(name="By", value=interaction.user.mention)
+        log.add_field(name="Changes", value="\n".join(changes), inline=False)
+        log.add_field(name="Reason", value=reason, inline=False)
+        await post(self.bot, LOG_CHANNEL_ID, log)
+
+        await dm(self.bot, member.id, embed(
+            "You've been promoted",
+            f"Congratulations, you've been promoted to **{role.name}** at The Farmers Oak.\n\n**Reason:** {reason}",
+            style.SUCCESS, log=True))
+        if PROMOTIONS_CHANNEL_ID:
+            await post(self.bot, PROMOTIONS_CHANNEL_ID, embed(
+                "Promotion", f"Congratulations to {member.mention}, who has been promoted to {role.mention}!\n\n{reason}",
+                style.SUCCESS))
+
+        await interaction.followup.send(f"Promoted {member.mention}.{roblox_note}", ephemeral=True)
+        await tell_portal(interaction.guild_id, member, f"promotion:{member.id}:{int(at * 1000)}", "promotion", reason,
+                          interaction.user, at)
+
+    @staff.command(name="robloxsetrank", description="Set a staff member's rank in the Roblox group")
+    @app_commands.describe(member="the staff member", rank="their new rank in the Roblox group", reason="why")
+    @app_commands.autocomplete(rank=rank_choices)
     @perms.management_only()
-    async def demote(self, interaction: discord.Interaction, member: discord.Member, role: discord.Role,
-                     reason: str, give: discord.Role | None = None, roblox_rank: str | None = None):
-        await self.change_rank(interaction, member, give, role, roblox_rank, reason.strip()[:500], False)
+    async def roblox_set_rank(self, interaction: discord.Interaction, member: discord.Member, rank: str, reason: str):
+        reason = reason.strip()[:500]
+        problem = target_problem(interaction, member)
+        if problem:
+            await interaction.response.send_message(problem, ephemeral=True)
+            return
+        await interaction.response.defer(ephemeral=True)
+        picked = await self.find_rank(interaction, rank)
+        if not picked:
+            return
+        link = await self.roblox_link(interaction, member)
+        if not link:
+            return
+        try:
+            name = await group.set_rank(link["id"], str(picked["id"]))
+        except roblox.RobloxError as e:
+            # our own errors (like "They aren't in the Roblox group.") are written to be read
+            await interaction.followup.send(f"The Roblox rank didn't change. {e}", ephemeral=True)
+            return
+        except roblox.ERRORS as e:
+            print(f"[hr] Roblox rank change failed for {member}: {e}")
+            await interaction.followup.send("Roblox isn't answering right now, so the rank didn't change. "
+                                            "Try again in a minute.", ephemeral=True)
+            return
+
+        profile = f"[{link['name']}](https://www.roblox.com/users/{link['id']}/profile)"
+        log = embed(f"Roblox rank set | {member.display_name}", log=True)
+        log.add_field(name="Staff member", value=f"{member.mention} ({profile})")
+        log.add_field(name="By", value=interaction.user.mention)
+        log.add_field(name="New rank", value=name)
+        log.add_field(name="Reason", value=reason, inline=False)
+        await post(self.bot, LOG_CHANNEL_ID, log)
+        await interaction.followup.send(f"{member.mention}'s Roblox rank is now **{name}**.", ephemeral=True)
 
     @staff.command(name="roblox", description="Link a staff member's Roblox account, for group ranking")
     @app_commands.describe(member="the staff member", username="their Roblox username")
@@ -482,7 +522,7 @@ class HR(commands.Cog):
         data = load()
         can_see_infractions = perms.is_management(interaction.user) or member.id == interaction.user.id
 
-        e = discord.Embed(title=f"Staff profile: {member.display_name}", colour=COLOUR)
+        e = embed(f"Staff profile | {member.display_name}")
         e.set_thumbnail(url=member.display_avatar.url)
         rank = member.top_role.mention if not member.top_role.is_default() else "None"
         e.add_field(name="Rank", value=rank)
@@ -511,7 +551,6 @@ class HR(commands.Cog):
 
         roles = [r.mention for r in reversed(member.roles) if not r.is_default()][:15]
         e.add_field(name="Roles", value=" ".join(roles) or "None", inline=False)
-        e.set_footer(text=FOOTER)
         await interaction.followup.send(embed=e, ephemeral=True)
 
     # ------------------------------------------------ infractions
@@ -552,12 +591,13 @@ class HR(commands.Cog):
             jsonfile.save(DATA_FILE, data)
 
         notice = embed(f"You've received a {type.value.lower()}",
-                       f"**Reason:** {reason}\n\nCase #{case}. If you think this is wrong, press **Appeal** below.")
+                       f"**Reason:** {reason}\n\nCase #{case}. If you think this is wrong, press **Appeal** below.",
+                       INFRACTION_COLOURS[type.value], log=True)
         view = discord.ui.View(timeout=None)
         view.add_item(AppealButton(case))
         told = await dm(self.bot, member.id, notice, view)
 
-        log = embed(f"Infraction #{case}: {type.value}")
+        log = embed(f"Infraction #{case} | {type.value}", colour=INFRACTION_COLOURS[type.value], log=True)
         log.add_field(name="Staff member", value=member.mention)
         log.add_field(name="Given by", value=interaction.user.mention)
         log.add_field(name="Reason", value=reason, inline=False)
@@ -589,8 +629,9 @@ class HR(commands.Cog):
             jsonfile.save(DATA_FILE, data)
         await interaction.response.defer(ephemeral=True)
         await dm(self.bot, inf["user_id"], embed(
-            "Infraction removed", f"Your {inf['type'].lower()} (case #{case}) has been removed.\n\n**Reason:** {inf['revoke_reason']}"))
-        log = embed(f"Infraction #{case} revoked")
+            "Infraction removed", f"Your {inf['type'].lower()} (case #{case}) has been removed.\n\n**Reason:** {inf['revoke_reason']}",
+            style.SUCCESS, log=True))
+        log = embed(f"Infraction #{case} | Revoked", colour=style.SUCCESS, log=True)
         log.add_field(name="Staff member", value=f"<@{inf['user_id']}>")
         log.add_field(name="Revoked by", value=interaction.user.mention)
         log.add_field(name="Reason", value=inf["revoke_reason"], inline=False)
@@ -606,7 +647,7 @@ class HR(commands.Cog):
         if not inf or not (perms.is_management(interaction.user) or inf["user_id"] == interaction.user.id):
             await interaction.response.send_message(f"There's no case #{case} you can see.", ephemeral=True)
             return
-        e = embed(f"Case #{case}: {inf['type']}")
+        e = embed(f"Case #{case} | {inf['type']}", colour=INFRACTION_COLOURS.get(inf["type"], style.GREEN) if inf["active"] else style.GREY)
         e.add_field(name="Staff member", value=f"<@{inf['user_id']}>")
         e.add_field(name="Given by", value=f"<@{inf['by']}>")
         e.add_field(name="When", value=f"<t:{int(inf['at'])}:F>", inline=False)

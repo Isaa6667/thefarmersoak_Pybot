@@ -17,16 +17,17 @@ from discord.ext import commands
 import jsonfile
 import perms
 import settings
+import style
 
 CHANNEL_ID = settings.number("SUGGESTIONS_CHANNEL_ID")
 DATA_FILE = "suggestions_data.json"
-FOOTER = "The Farmers Oak | Suggestions"
+SECTION = "Suggestions"
 
 STATUSES = {
-    "open": ("Open for votes", discord.Colour(0x355E3B)),
-    "considering": ("Being looked at", discord.Colour(0xD69628)),
-    "approved": ("Approved", discord.Colour(0x3B8C4A)),
-    "denied": ("Denied", discord.Colour(0xBE3C32)),
+    "open": ("Open for votes", style.GREEN),
+    "considering": ("Being looked at", style.AMBER),
+    "approved": ("Approved", style.SUCCESS),
+    "denied": ("Denied", style.RED),
 }
 
 lock = asyncio.Lock()  # one change to the file at a time
@@ -38,14 +39,13 @@ def load():
 
 def suggestion_embed(num: int, s: dict) -> discord.Embed:
     label, colour = STATUSES[s["status"]]
-    e = discord.Embed(title=f"#{num}  {s['title']}", description=s["details"] or None, colour=colour)
+    e = style.embed(f"Suggestion #{num} | {s['title']}", s["details"] or None, colour=colour, section=SECTION)
     e.set_author(name=s["author_name"], icon_url=s.get("author_avatar") or None)
     e.add_field(name="Votes", value=f"{len(s['up'])} for, {len(s['down'])} against")
     status = label
     if s.get("note"):
         status += f"\n{s['note']}"
     e.add_field(name="Status", value=status)
-    e.set_footer(text=FOOTER)
     return e
 
 

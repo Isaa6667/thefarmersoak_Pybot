@@ -48,6 +48,7 @@ from discord.ext import commands, tasks
 
 import jsonfile
 import perms
+import style
 
 # ------------------------------------------------------------------ settings (keep in step with BookingConfig in the game)
 API_KEY = os.getenv("ROBLOX_API_KEY", "")
@@ -67,10 +68,8 @@ DAYS_AHEAD = 90
 # table number -> seats (same list as BookingConfig.TABLES)
 TABLES = {1: 4, 2: 4, 3: 4, 4: 4, 6: 4, 7: 2, 8: 2, 9: 4, 10: 6, 11: 6, 12: 4, 13: 4, 14: 6, 15: 4, 16: 4}
 
-GREEN = discord.Colour(0x355E3B)
-RED = discord.Colour(0xBE3C32)
-AMBER = discord.Colour(0xD69628)
-FOOTER = "The Farmers Oak"
+GREEN, RED, AMBER = style.GREEN, style.RED, style.AMBER
+SECTION = "Bookings"  # on what staff see. What guests see carries just the pub's name.
 SEEN_FILE = "bookings_seen.json"
 KEY_RE = re.compile(r"^(\d{4}-\d{2}-\d{2})_(\d{2})(\d{2})_T(\d+)_(\w+)$")
 STATUS = {"booked": "Booked", "seated": "Seated", "done": "Finished", "noshow": "No-show"}
@@ -207,7 +206,7 @@ def months_ahead() -> list[str]:
 
 
 def booking_embed(title: str, b: dict, colour=GREEN, description: str | None = None) -> discord.Embed:
-    e = discord.Embed(title=title, colour=colour, description=description)
+    e = style.embed(title, description, colour=colour)
     e.add_field(name="Name", value=b.get("name", "?"))
     e.add_field(name="When", value=f"{pretty_date(b['date'])} at {b['time']}")
     e.add_field(name="Table", value=f"Table {b['table']}, {b.get('party', '?')} guests")
@@ -216,7 +215,6 @@ def booking_embed(title: str, b: dict, colour=GREEN, description: str | None = N
     where = f"Discord ({b.get('discordUser', '?')})" if b.get("source") == "discord" else f"In game by {b.get('by', '?')}"
     e.add_field(name="Booked", value=where)
     e.add_field(name="Code", value=f"`{b['code']}`")
-    e.set_footer(text=FOOTER)
     return e
 
 
@@ -428,7 +426,7 @@ class MyBookingsView(discord.ui.View):
 
 
 def my_bookings_embed(bookings: list[dict]) -> discord.Embed:
-    e = discord.Embed(title="Your bookings", colour=GREEN)
+    e = style.embed("Your bookings")
     if not bookings:
         e.description = "You have no upcoming bookings. Press **Make a booking** to book a table."
     else:
@@ -437,7 +435,6 @@ def my_bookings_embed(bookings: list[dict]) -> discord.Embed:
             f" under {b.get('name', '?')} (`{b['code']}`)"
             for b in bookings
         )[:4000]
-    e.set_footer(text=FOOTER)
     return e
 
 
@@ -464,10 +461,9 @@ class PanelView(discord.ui.View):
 
 
 def panel_embed() -> discord.Embed:
-    e = discord.Embed(
-        title="Book a table at The Farmers Oak",
-        colour=GREEN,
-        description=(
+    e = style.embed(
+        "Book a table at The Farmers Oak",
+        (
             "Coming in with friends? Book a table here and it'll be held for you in game.\n\n"
             "**Make a booking** - pick a day, a time and how many of you there are, and we'll find a table.\n"
             "**My bookings** - see what you've got booked.\n"
@@ -477,7 +473,6 @@ def panel_embed() -> discord.Embed:
             "We'll DM you your booking and a reminder before it, so keep your DMs open for this server."
         ),
     )
-    e.set_footer(text=FOOTER)
     return e
 
 
@@ -502,9 +497,11 @@ class Bookings(commands.GroupCog, group_name="bookings", group_description="Tabl
 
     # ---------------------------------------------------------- posting
     async def post(self, embed: discord.Embed):
-        """post to the staff bookings channel"""
+        """post to the staff bookings channel, stamped like every other log post"""
         if not BOOKINGS_CHANNEL_ID:
             return
+        style.set_note(embed, None, SECTION)
+        embed.timestamp = embed.timestamp or discord.utils.utcnow()
         channel = self.bot.get_channel(BOOKINGS_CHANNEL_ID)
         if channel is None:
             try:
@@ -792,13 +789,13 @@ class Bookings(commands.GroupCog, group_name="bookings", group_description="Tabl
         if not d:
             raise app_commands.AppCommandError("I couldn't read that date.")
         bookings = await self.store.day(d.isoformat())
-        e = discord.Embed(title=f"Bookings for {pretty_date(d.isoformat())}", colour=GREEN)
+        e = style.embed(f"Bookings | {pretty_date(d.isoformat())}", section=SECTION)
         if not bookings:
             e.description = "Nothing booked yet."
         else:
             guests = sum(int(b.get("party", 0)) for b in bookings if b.get("status") != "noshow")
             e.description = "\n".join(booking_line(b) for b in bookings)[:4000]
-            e.set_footer(text=f"{len(bookings)} bookings, {guests} guests | {FOOTER}")
+            style.set_note(e, f"{len(bookings)} bookings, {guests} guests", SECTION)
         await say(interaction, embed=e)
 
     @app_commands.command(name="free", description="Which tables are free at a time")
@@ -814,7 +811,7 @@ class Bookings(commands.GroupCog, group_name="bookings", group_description="Tabl
         for t, seats in TABLES.items():
             clash = clashes(bookings, from_minutes(mins), t)
             rows.append(f"T{t} ({seats} seats) - taken, {clash.get('name', '?')} at {clash['time']}" if clash else f"T{t} ({seats} seats) - **free**")
-        e = discord.Embed(title=f"Tables at {from_minutes(mins)}, {pretty_date(d.isoformat())}", description="\n".join(rows), colour=GREEN)
+        e = style.embed(f"Free tables | {from_minutes(mins)}, {pretty_date(d.isoformat())}", "\n".join(rows), section=SECTION)
         await say(interaction, embed=e)
 
     @app_commands.command(name="cancel", description="Cancel a booking by its code")

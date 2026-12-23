@@ -23,15 +23,13 @@ import dates
 import jsonfile
 import perms
 import settings
+import style
 
 CHANNEL_ID = settings.number("SHIFT_CHANNEL_ID")
 # where guests book a table, linked in Scheduled Shift posts. Set it to 0 to leave the line out.
 RESERVATIONS_CHANNEL_ID = settings.number("RESERVATIONS_CHANNEL_ID", 1581081799965286503)
 GAME_LINK = os.getenv("GAME_LINK", "https://www.roblox.com/games/122905746336727/The-Farmers-Oak")
 DATA_FILE = "shifts_data.json"
-FOOTER = "The Farmers Oak"
-
-COLOUR = discord.Colour(0x355E3B)  # The Farmers Oak green, on every shift post
 
 STATUS = {
     "scheduled": "Scheduled",
@@ -51,10 +49,10 @@ def announcement(guild: discord.Guild | None, title: str, body: str, cc: bool = 
     top = f"-# {dates.ddmmyyyy(dates.today())}"
     if cc:
         top += "\n**CC:** @everyone"
-    e = discord.Embed(title=title, description=f"{top}\n\n{body}", colour=COLOUR)
+    # guests read these, so the footer is just the pub's name. The titles are the approved formats: keep them.
+    e = style.embed(title, f"{top}\n\n{body}")
     icon = guild.icon.url if guild and guild.icon else None
-    e.set_author(name="The Farmers Oak", icon_url=icon)
-    e.set_footer(text=FOOTER)
+    e.set_author(name=style.BRAND, icon_url=icon)
     return e
 
 

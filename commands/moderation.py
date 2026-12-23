@@ -9,6 +9,7 @@ import jsonfile
 import perms
 from dates import format_duration, parse_duration
 import settings
+import style
 
 # ---------------------------------------------------------------------------
 # Config
@@ -16,18 +17,17 @@ import settings
 DATA_FILE = Path("moderation_data.json")    # Warnings + case history
 LOG_CHANNEL_ID = settings.number("MOD_LOG_CHANNEL_ID")  # Mod log channel
 
-EMBED_COLOUR = discord.Colour(0x355E3B)
-FOOTER = "The Farmers Oak | Moderation"
+SECTION = "Moderation"
 
 ACTION_COLOURS = {
-    "Warn": discord.Colour.gold(),
-    "Timeout": discord.Colour.orange(),
-    "Untimeout": discord.Colour.green(),
-    "Kick": discord.Colour.dark_orange(),
-    "Ban": discord.Colour.red(),
-    "Unban": discord.Colour.green(),
-    "Warning Removed": discord.Colour.green(),
-    "Warnings Cleared": discord.Colour.green(),
+    "Warn": style.AMBER,
+    "Timeout": style.AMBER,
+    "Untimeout": style.SUCCESS,
+    "Kick": style.RED,
+    "Ban": style.RED,
+    "Unban": style.SUCCESS,
+    "Warning Removed": style.SUCCESS,
+    "Warnings Cleared": style.SUCCESS,
 }
 
 MAX_TIMEOUT = timedelta(days=28)  # Discord's limit
@@ -109,12 +109,8 @@ def dm_embed(action: str, guild: discord.Guild, reason: str,
         "Untimeout": "removed from timeout", "Unban": "unbanned",
         "Warning Removed": "had a warning removed",
     }.get(action, action.lower())
-    embed = discord.Embed(
-        title=f"You have been {past}",
-        description=f"You have been **{past}** in **{guild.name}**.",
-        colour=ACTION_COLOURS.get(action, EMBED_COLOUR),
-        timestamp=datetime.now(timezone.utc),
-    )
+    embed = style.embed(f"You have been {past}", f"You have been **{past}** in **{guild.name}**.",
+                        colour=ACTION_COLOURS.get(action, style.GREEN), section=SECTION, log=True)
     embed.add_field(name="Reason", value=reason, inline=False)
     for name, value in (extra_fields or {}).items():
         embed.add_field(name=name, value=value, inline=True)
@@ -122,18 +118,14 @@ def dm_embed(action: str, guild: discord.Guild, reason: str,
     embed.add_field(name="Case", value=f"#{case_id}", inline=True)
     if guild.icon:
         embed.set_thumbnail(url=guild.icon.url)
-    embed.set_footer(text=FOOTER)
     return embed
 
 
 def action_embed(action: str, user: discord.abc.User, moderator: discord.abc.User,
                  reason: str, case_id: int, dm_sent: bool | None,
                  extra_fields: dict | None = None) -> discord.Embed:
-    embed = discord.Embed(
-        title=f"{action} | Case #{case_id}",
-        colour=ACTION_COLOURS.get(action, EMBED_COLOUR),
-        timestamp=datetime.now(timezone.utc),
-    )
+    embed = style.embed(f"Case #{case_id} | {action}", colour=ACTION_COLOURS.get(action, style.GREEN),
+                        section=SECTION, log=True)
     embed.add_field(name="User", value=f"{user.mention} (`{user.id}`)", inline=True)
     embed.add_field(name="Moderator", value=moderator.mention, inline=True)
     for name, value in (extra_fields or {}).items():
@@ -146,7 +138,6 @@ def action_embed(action: str, user: discord.abc.User, moderator: discord.abc.Use
             inline=False,
         )
     embed.set_thumbnail(url=user.display_avatar.url)
-    embed.set_footer(text=FOOTER)
     return embed
 
 
@@ -203,13 +194,8 @@ class Moderation(commands.Cog):
     @perms.mod_only()
     async def warnings(self, interaction: discord.Interaction, member: discord.User):
         warns = get_warnings(interaction.guild.id, member.id)
-        embed = discord.Embed(
-            title=f"Warnings for {member}",
-            colour=EMBED_COLOUR,
-            timestamp=datetime.now(timezone.utc),
-        )
+        embed = style.embed(f"Warnings | {member}", section=SECTION)
         embed.set_thumbnail(url=member.display_avatar.url)
-        embed.set_footer(text=FOOTER)
 
         if not warns:
             embed.description = "No warnings on record."
@@ -223,7 +209,7 @@ class Moderation(commands.Cog):
                     inline=False,
                 )
             if len(warns) > 25:
-                embed.set_footer(text=f"{FOOTER} | Showing latest 25 of {len(warns)}")
+                style.set_note(embed, f"Showing the latest 25 of {len(warns)}", SECTION)
         await interaction.response.send_message(embed=embed, ephemeral=True)
 
     # ---------------- Remove warning ----------------
@@ -414,17 +400,16 @@ class Moderation(commands.Cog):
         case = next((c for c in load_data()["cases"]
                      if c["case"] == case_id and c["guild_id"] == interaction.guild.id), None)
         if case is None:
-            return await interaction.response.send_message(f"Case #{case_id} not found.", ephemeral=True)
+            return await interaction.response.send_message(f"There's no case #{case_id}.", ephemeral=True)
         ts = int(datetime.fromisoformat(case["timestamp"]).timestamp())
-        embed = discord.Embed(title=f"Case #{case_id} | {case['action']}",
-                              colour=ACTION_COLOURS.get(case["action"], EMBED_COLOUR))
+        embed = style.embed(f"Case #{case_id} | {case['action']}",
+                            colour=ACTION_COLOURS.get(case["action"], style.GREEN), section=SECTION)
         embed.add_field(name="User", value=f"<@{case['user_id']}> (`{case['user_id']}`)", inline=True)
         embed.add_field(name="Moderator", value=f"<@{case['moderator_id']}>", inline=True)
         embed.add_field(name="When", value=f"<t:{ts}:F>", inline=False)
         if "duration_seconds" in case:
             embed.add_field(name="Duration", value=format_duration(timedelta(seconds=case["duration_seconds"])))
         embed.add_field(name="Reason", value=case["reason"], inline=False)
-        embed.set_footer(text=FOOTER)
         await interaction.response.send_message(embed=embed, ephemeral=True)
 
     # ---------------- Mod history ----------------
@@ -435,9 +420,8 @@ class Moderation(commands.Cog):
     async def modlogs(self, interaction: discord.Interaction, member: discord.User):
         cases = [c for c in load_data()["cases"]
                  if c["user_id"] == member.id and c["guild_id"] == interaction.guild.id]
-        embed = discord.Embed(title=f"Moderation history for {member}", colour=EMBED_COLOUR)
+        embed = style.embed(f"Moderation history | {member}", section=SECTION)
         embed.set_thumbnail(url=member.display_avatar.url)
-        embed.set_footer(text=FOOTER)
         if not cases:
             embed.description = "Nothing on record for this user."
         else:

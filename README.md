@@ -1,7 +1,7 @@
 # The Farmers Oak bot
 
 The Discord bot for The Farmers Oak, a Roblox country pub. It handles table bookings
-(synced with the booking laptop in game), staff training, moderation and staff documents.
+(synced with the booking laptop in game), HR, moderation and staff documents.
 
 Type `/cmds` in Discord for a menu of every command, sorted into sections.
 
@@ -39,24 +39,19 @@ MANAGEMENT_ROLE_ID=123456789012345678
 
 # Channels
 MOD_LOG_CHANNEL_ID=123456789012345678      # where moderation actions are logged
-QUIZ_REVIEW_CHANNEL_ID=123456789012345678  # where finished quizzes go for Management to mark
 BOOKINGS_CHANNEL_ID=123456789012345678     # staff channel for new and cancelled bookings
 SUGGESTIONS_CHANNEL_ID=123456789012345678  # where /suggest posts ideas
 LOA_CHANNEL_ID=123456789012345678          # where leave requests go for Management
 SHIFT_CHANNEL_ID=123456789012345678        # where shift announcements are posted
 RESERVATIONS_CHANNEL_ID=123456789012345678 # where guests book tables, linked in Scheduled Shift posts (0 = no link)
-HR_LOG_CHANNEL_ID=123456789012345678       # promotions, demotions, infractions and appeals
+HR_LOG_CHANNEL_ID=123456789012345678       # promotions, Roblox ranks, infractions and appeals
 
 # Optional
 LOA_ROLE_ID=123456789012345678             # role given to staff while they're on leave
 PROMOTIONS_CHANNEL_ID=123456789012345678   # where promotions are announced
 ROBLOX_GROUP_ID=123456                     # your Roblox group, for ranking people in it
 BLOXLINK_API_KEY=                          # Bloxlink server API key, to find staff Roblox accounts
-DISABLED_MODULES=cohorts,trainingquiz      # parts of the bot to switch off (see below)
-
-# Training cohorts
-STAFF_CATEGORY_ID=123456789012345678       # category new cohort channels are made in
-COHORT_ROLE_ID=123456789012345678          # role given to people added to a cohort
+DISABLED_MODULES=loyalty,activity          # parts of the bot to switch off (see below)
 
 # Bookings (only needed if you use bookings, see below)
 ROBLOX_API_KEY=paste-the-key-here
@@ -75,7 +70,7 @@ few separated by commas, like `MOD_ROLE_ID=111,222`. Higher ranks can do everyth
 | Rank | Can use |
 |---|---|
 | Server admins | Everything (anyone with the Administrator permission) |
-| Management | Promotions, infractions, shift announcements, approving leave, reviewing suggestions, posting documents, the quiz and cohorts, plus everything below |
+| Management | Promotions, infractions, shift announcements, approving leave, reviewing suggestions, posting documents, plus everything below |
 | Moderators | Warnings, timeouts, kicks, bans, game bans and mod logs, plus everything below |
 | Staff | Booking lists and cancelling any booking, leave requests |
 
@@ -88,7 +83,7 @@ List file names from `commands/` (without `.py`) in `DISABLED_MODULES` and resta
 Their commands disappear from Discord. Remove them from the list to bring them back.
 
 ```
-DISABLED_MODULES=training_system,trainingquiz,cohorts
+DISABLED_MODULES=loyalty,activity
 ```
 
 ## What's in it
@@ -102,7 +97,7 @@ so to add a feature you just drop a new file in there.
 | `suggestions.py` | `/suggest`, with voting and Management reviews |
 | `leave.py` | Leave of absence requests |
 | `shifts.py` | Shift announcements: scheduled, starting, finished and cancelled |
-| `hr.py` | Promotions, demotions, infractions with appeals, staff profiles, Roblox group ranking |
+| `hr.py` | Promotions, infractions with appeals, staff profiles, Roblox group ranking |
 | `activity.py` | Staff activity from the game: stats per person, per rank and for everyone, with charts and a Google Sheet |
 | `portalsync.py` | Links HR with the staff portal on the website |
 | `gameban.py` | Banning people from the Roblox game |
@@ -110,16 +105,10 @@ so to add a feature you just drop a new file in there.
 | `documents.py` | The embed with links to the staff handbook and pub documents |
 | `system.py` | `/system ping` and `/system status` |
 | `cmds.py` | The `/cmds` menu |
-| `trainingquiz.py` | The 10 question staff quiz and the review buttons for Management |
-| `training_system.py` | `/training manual` and `/training info` |
-| `cohorts.py` | Training cohort channels: making them and adding or removing people |
-
-The last three (training) are switched off in `.env.example`. Take them out of
-`DISABLED_MODULES` to turn training back on.
-
 Outside `commands/` there are a few small shared files: `perms.py` (who's staff, a moderator or
-Management), `jsonfile.py` (saving data safely), `dates.py` (reading dates, times and durations people type)
-and `roblox.py` (talking to Roblox).
+Management), `jsonfile.py` (saving data safely), `dates.py` (reading dates, times and durations people type),
+`roblox.py` (talking to Roblox) and `style.py` (how embeds look: the colours, titles and footers every
+part of the bot shares). New embeds should come from `style.embed(...)` so they match the rest.
 
 ### Suggestions
 
@@ -164,14 +153,14 @@ Management only. Each one posts your announcement as an embed with the server lo
 
 ### HR
 
-**Promotions and demotions** (Management):
+**Promotions and Roblox ranks** (Management):
 
 - `/staff promote <member> <role> <reason>` gives them the role. Add `remove:` to take their old rank
-  off at the same time, and `roblox_rank:` to change their Roblox group rank too.
-- `/staff demote <member> <role> <reason>` takes the role away. Add `give:` for a lower role instead.
-- Both DM the staff member and log it in `HR_LOG_CHANNEL_ID`. Promotions are also announced in
-  `PROMOTIONS_CHANNEL_ID` if that's set.
-- You can't promote or demote yourself, anyone at or above your rank, or give a role above your own.
+  off at the same time, and `roblox_rank:` to change their Roblox group rank too. It DMs them, logs it
+  in `HR_LOG_CHANNEL_ID` and announces it in `PROMOTIONS_CHANNEL_ID` if that's set.
+- `/staff robloxsetrank <member> <rank> <reason>` changes only their Roblox group rank, without
+  touching Discord roles: for fixing a rank, or moving someone down. It's logged in `HR_LOG_CHANNEL_ID`.
+- You can't use either on yourself, anyone at or above your rank, or give a role above your own.
 
 **Infractions** (Management):
 
@@ -181,7 +170,8 @@ Management only. Each one posts your announcement as an embed with the server lo
 - `/infraction revoke <case> <reason>` removes one, and `/infraction view <case>` looks one up.
 - A termination removes the member's linked Roblox account from the group when `ROBLOX_GROUP_ID`,
   `ROBLOX_API_KEY` and their Roblox account link are available. It does not remove Discord roles;
-  handle those separately. Other infractions don't change roles, so use `/staff demote` as needed.
+  handle those separately. Other infractions don't change roles: take roles off by hand, and use
+  `/staff robloxsetrank` for their Roblox rank.
 
 **Profiles:** `/staff profile [member]` shows their rank, roles, when they joined, their Roblox account,
 whether they're on leave, and their recent promotions. Infractions only show to Management and to
@@ -196,7 +186,8 @@ the person themselves.
    with it in your server. Get a server API key from the Bloxlink dashboard and set
    `BLOXLINK_API_KEY`. For anyone who isn't verified, link them by hand with
    `/staff roblox <member> <username>`. A hand-made link wins over Bloxlink.
-4. When promoting or demoting, pick their new rank from the `roblox_rank` list.
+4. When promoting, pick their new rank from the `roblox_rank` list, or set it on its own with
+   `/staff robloxsetrank`.
 
 `/staff profile` shows their Roblox account too, marked "(Bloxlink)" when it came from there.
 
@@ -229,17 +220,6 @@ as banning someone from your experience in Creator Hub. The ban covers every pla
 Staff can check the bot's latency, how long it's been up, which parts are running or switched off,
 and whether anything's missing in `.env`. It also spots role and channel IDs that don't exist in
 the server, which is the usual reason a feature quietly isn't working.
-
-### Training
-
-1. Management posts the quiz panel with `/quizembed`, or sends the quiz to people directly with `/quiz`.
-2. The trainee answers the questions in two parts.
-3. Their answers go to the review channel, where Management presses **Pass** or **Fail**.
-   The trainee gets a DM with the result.
-4. `/quizresults` shows someone's past attempts.
-
-`/cohort newtrainingcohort` makes the next cohort channel. `/cohort add` puts someone in it,
-gives them the cohort role and DMs them to say they got in.
 
 ### Moderation
 
@@ -353,15 +333,17 @@ Dates can be `today`, `tomorrow`, `24/12` or `2026-12-24`. All times are UK time
 
 The pub's loyalty points live in the game (ServerScriptService.LoyalityServer); `/loyalty` shows and changes them from Discord.
 
-| Command | Who | What it does |
-|---|---|---|
-| `/loyalty me` | anyone verified with Bloxlink | your card: points, tier, progress, visits, streak and what you can spend points on |
-| `/loyalty rewards` | anyone | the rewards, tiers and visit bonuses |
-| `/loyalty leaderboard` | anyone | top 10 regulars by lifetime points |
-| `/loyalty check <roblox name>` | staff | someone's card |
-| `/loyalty give` / `/loyalty take` | Management | add or remove points with a reason. The player sees it straight away if they're in game, and it's logged in `LOYALTY_LOG_CHANNEL_ID` |
+It's one command: run `/loyalty` and pick an **action**. Some actions need the other options filled in too.
 
-Tiers (Bronze, Silver, Gold, Platinum) come from lifetime points: everything earned spending in the pub and visiting. Points given with `/loyalty give` can be spent but don't count towards a tier. Rewards, tiers, multipliers and the visit bonus are set in the game in `Workspace.POS_SYSTEM.POS_Config` (`Config.Loyalty`); the bot reads them from the game, so there's nothing to change here.
+| Action | Fill in | Who | What it does |
+|---|---|---|---|
+| My card | | anyone verified with Bloxlink | your card: points, tier, progress, visits, streak and what you can spend points on |
+| Leaderboard | | anyone | top 10 regulars by lifetime points |
+| Rewards | | anyone | the rewards, tiers and visit bonuses |
+| View a card | `username` | staff | someone's card |
+| Add points / Remove points | `username`, `points`, `reason` | Management | add or remove points with a reason. The player sees it straight away if they're in game, and it's logged in `LOYALTY_LOG_CHANNEL_ID` |
+
+Tiers (Bronze, Silver, Gold, Platinum) come from lifetime points: everything earned spending in the pub and visiting. Points given with **Add points** can be spent but don't count towards a tier. Rewards, tiers, multipliers and the visit bonus are set in the game in `Workspace.POS_SYSTEM.POS_Config` (`Config.Loyalty`); the bot reads them from the game, so there's nothing to change here.
 
 `ROBLOX_API_KEY` needs these extra permissions for the universe: `universe-datastores.objects:read` and `:update` (on `POS_Loyalty_v1`), `universe.ordered-data-store.scope.entry:read` (on `POS_Loyalty_Lifetime_v1`) and `universe-messaging-service:publish`.
 
@@ -377,14 +359,12 @@ Discord roles that follow Roblox: the group rank, and optionally the loyalty tie
 ## Files the bot saves
 
 The bot keeps its data in JSON files next to `bot.py`. Keep them on a disk that isn't wiped
-when the host restarts, or you'll lose warnings and quiz results. They're in `.gitignore`
+when the host restarts, or you'll lose warnings, infractions and leave records. They're in `.gitignore`
 so they never end up on GitHub.
 
 | File | What's in it |
 |---|---|
 | `moderation_data.json` | Warnings and moderation cases |
-| `quiz_data.json` | Quiz attempts and results |
-| `cohort_data.json` | The current training cohort |
 | `bookings_seen.json` | Which bookings have already been posted, so they aren't posted twice |
 | `suggestions_data.json` | Suggestions and who voted which way |
 | `loa_data.json` | Leave requests and decisions |

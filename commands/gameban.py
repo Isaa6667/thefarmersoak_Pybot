@@ -21,10 +21,10 @@ import perms
 import roblox
 from dates import format_duration, parse_duration
 import settings
+import style
 
 LOG_CHANNEL_ID = settings.number("MOD_LOG_CHANNEL_ID")
-COLOUR = discord.Colour(0x355E3B)
-FOOTER = "The Farmers Oak | Game moderation"
+SECTION = "Moderation"  # the same log channel as /warn, /ban and the rest
 MAX_DURATION = timedelta(days=3650)
 DEFAULT_MESSAGE = "You've been banned from The Farmers Oak."
 
@@ -119,14 +119,13 @@ class GameBans(commands.Cog):
             return
 
         how_long = format_duration(length) if length else "Permanent"
-        e = discord.Embed(title=f"Game ban | {name}", colour=COLOUR, timestamp=discord.utils.utcnow())
+        e = style.embed(f"Game ban | {name}", colour=style.RED, section=SECTION, log=True)
         e.add_field(name="Player", value=profile_link(user_id, name))
         e.add_field(name="Moderator", value=interaction.user.mention)
         e.add_field(name="Length", value=how_long)
         e.add_field(name="Reason", value=reason.strip()[:1024], inline=False)
         e.add_field(name="They see", value=restriction["displayReason"], inline=False)
         e.add_field(name="Alt accounts", value="Banned too" if include_alts else "Not included", inline=False)
-        e.set_footer(text=FOOTER)
         await self.log(e)
         await interaction.followup.send(f"**{name}** is banned from the game ({how_long.lower()}).", ephemeral=True)
 
@@ -150,11 +149,10 @@ class GameBans(commands.Cog):
             await interaction.followup.send(f"The unban didn't go through: {e}", ephemeral=True)
             return
 
-        e = discord.Embed(title=f"Game unban | {name}", colour=COLOUR, timestamp=discord.utils.utcnow())
+        e = style.embed(f"Game unban | {name}", colour=style.SUCCESS, section=SECTION, log=True)
         e.add_field(name="Player", value=profile_link(user_id, name))
         e.add_field(name="Moderator", value=interaction.user.mention)
         e.add_field(name="Reason", value=reason.strip()[:1024], inline=False)
-        e.set_footer(text=FOOTER)
         await self.log(e)
         await interaction.followup.send(f"**{name}** can join the game again.", ephemeral=True)
 
@@ -174,12 +172,13 @@ class GameBans(commands.Cog):
             return
 
         ban = (current or {}).get("gameJoinRestriction") or {}
-        e = discord.Embed(title=f"Game ban check | {name}", colour=COLOUR)
+        e = style.embed(f"Game ban check | {name}", section=SECTION)
         e.add_field(name="Player", value=profile_link(user_id, name))
         if not ban.get("active"):
             e.description = "Not banned from the game."
         else:
             length = parse_roblox_duration(ban.get("duration"))
+            e.colour = style.RED
             e.add_field(name="Banned", value="Yes")
             started = ban.get("startTime")
             if started:
@@ -190,7 +189,6 @@ class GameBans(commands.Cog):
             e.add_field(name="Length", value=format_duration(length) if length else "Permanent")
             e.add_field(name="Staff reason", value=(ban.get("privateReason") or "None")[:1024], inline=False)
             e.add_field(name="They see", value=(ban.get("displayReason") or "None")[:1024], inline=False)
-        e.set_footer(text=FOOTER)
         await interaction.followup.send(embed=e, ephemeral=True)
 
 
