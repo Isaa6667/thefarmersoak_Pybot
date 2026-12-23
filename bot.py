@@ -15,7 +15,7 @@ GUILD_ID = settings.number("GUILD_ID")
 intents = discord.Intents.default()
 intents.members = True
 
-# parts of the bot switched off in .env, e.g. DISABLED_MODULES=cohorts,trainingquiz
+# parts of the bot switched off in .env, e.g. DISABLED_MODULES=loyalty,activity
 DISABLED = {name.strip().removesuffix(".py") for name in os.getenv("DISABLED_MODULES", "").split(",") if name.strip()}
 
 

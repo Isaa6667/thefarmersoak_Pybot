@@ -6,15 +6,12 @@ from discord import app_commands
 from discord.ext import commands
 
 import perms
-
-EMBED_COLOUR = discord.Colour(0x355E3B)
+import style
 
 # what each part of the bot needs in .env. "bot" is always checked.
 NEEDS = {
     "bot": ["GUILD_ID", "STAFF_ROLE_ID", "MOD_ROLE_ID", "MANAGEMENT_ROLE_ID"],
     "moderation": ["MOD_LOG_CHANNEL_ID"],
-    "trainingquiz": ["QUIZ_REVIEW_CHANNEL_ID"],
-    "cohorts": ["STAFF_CATEGORY_ID", "COHORT_ROLE_ID"],
     "bookings": ["ROBLOX_API_KEY", "BOOKINGS_CHANNEL_ID"],
     "suggestions": ["SUGGESTIONS_CHANNEL_ID"],
     "leave": ["LOA_CHANNEL_ID"],
@@ -65,7 +62,7 @@ class System(commands.GroupCog, group_name="system", group_description="Check on
         off = getattr(self.bot, "modules_off", [])
         started = getattr(self.bot, "started", None)
 
-        e = discord.Embed(title="Bot status", colour=EMBED_COLOUR)
+        e = style.embed("Bot status", section="System")
         e.add_field(name="Latency", value=latency(self.bot))
         e.add_field(name="Online since", value=discord.utils.format_dt(started, "R") if started else "Unknown")
         e.add_field(name="Commands", value=str(len(list(self.bot.tree.walk_commands()))))
@@ -84,7 +81,8 @@ class System(commands.GroupCog, group_name="system", group_description="Check on
             value="\n".join(dict.fromkeys(problems))[:1024] if problems else "Everything's set up.",
             inline=False,
         )
-        e.set_footer(text="The Farmers Oak")
+        if problems:
+            e.colour = style.AMBER
         await interaction.response.send_message(embed=e, ephemeral=True)
 
 

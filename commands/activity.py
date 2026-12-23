@@ -35,7 +35,6 @@ import io
 import json
 import os
 import time
-from collections import defaultdict
 from datetime import date as Date, datetime, timedelta
 from urllib.parse import quote
 
@@ -48,6 +47,7 @@ import jsonfile
 import perms
 import roblox
 import settings
+import style
 
 try:  # charts are optional: without matplotlib the commands still work, just without pictures
     import matplotlib
@@ -86,8 +86,7 @@ def debug_error(where: str, err: BaseException):
         debug(f"ERROR in {where}: {describe(err)}")
         print("".join(traceback.format_exception(type(err), err, err.__traceback__)).rstrip(), flush=True)
 
-COLOUR = discord.Colour(0x355E3B)
-FOOTER = "The Farmers Oak | Activity"
+SECTION = "Activity"
 GAME_COLOUR = "#4C9A5B"   # time in game
 DUTY_COLOUR = "#E3B23C"   # time on duty
 CHART_BG = "#2B2D31"      # Discord's dark grey, so charts sit nicely in embeds
@@ -684,10 +683,8 @@ class Sheet:
 
 
 # ---------------------------------------------------------------- embeds
-def base_embed(title: str, description: str | None = None) -> discord.Embed:
-    e = discord.Embed(title=title, description=description, colour=COLOUR)
-    e.set_footer(text=FOOTER)
-    return e
+def base_embed(title: str, description: str | None = None, log: bool = False) -> discord.Embed:
+    return style.embed(title, description, section=SECTION, log=log)
 
 
 def overview_embed(records: list[dict], period: str, live: list[dict] | None = None) -> tuple[discord.Embed, dict]:
@@ -1012,7 +1009,7 @@ class Activity(commands.GroupCog, group_name="activity", group_description="Staf
         else:
             e.description = "\n".join(f"**{r.get('name')}** ({r.get('role')}) last seen {when(r.get('lastSeen'))}"
                                       for r in quiet)[:4000]
-            e.set_footer(text=f"{len(quiet)} people | {FOOTER}")
+            style.set_note(e, f"{len(quiet)} people", SECTION)
         await interaction.followup.send(embed=e)
 
     @app_commands.command(name="sheet", description="(Management) The Google Sheet with the full activity log, updated now")
@@ -1118,7 +1115,7 @@ class Activity(commands.GroupCog, group_name="activity", group_description="Staf
                          f"({e.get('role')}) {EVENT_NAMES.get(e.get('e'), e.get('e')).lower()}{extra}")
         for i in range(0, len(lines), 20):
             try:
-                await channel.send(embed=base_embed("Activity log", "\n".join(lines[i:i + 20])))
+                await channel.send(embed=base_embed("Activity log", "\n".join(lines[i:i + 20]), log=True))
             except discord.HTTPException as err:
                 print(f"[activity] couldn't post to the log channel: {err}")
 

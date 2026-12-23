@@ -17,6 +17,7 @@ from discord.ext import commands, tasks
 import jsonfile
 import portal
 import settings
+import style
 from commands import hr
 
 LOG_CHANNEL_ID = settings.number("PORTAL_LOG_CHANNEL_ID") or hr.LOG_CHANNEL_ID
@@ -54,8 +55,9 @@ def notice(ev: dict) -> discord.Embed:
     if ev["kind"] == "revoked":
         reason = f"\n\n**Reason:** {ev['revokeReason']}" if ev.get("revokeReason") else ""
         return hr.embed(f"{ev['label']} removed",
-                        f"Your {ev['label'].lower()} at The Farmers Oak has been removed.{reason}")
-    e = hr.embed(TITLES.get(ev["type"], "Your staff record was updated"), ev["details"][:3500])
+                        f"Your {ev['label'].lower()} at The Farmers Oak has been removed.{reason}", style.SUCCESS, log=True)
+    e = hr.embed(TITLES.get(ev["type"], "Your staff record was updated"), ev["details"][:3500],
+                 style.AMBER if ev.get("discipline") else style.GREEN, log=True)
     if dates(ev):
         e.add_field(name="Date", value=dates(ev))
     if ev.get("discipline"):
@@ -65,7 +67,8 @@ def notice(ev: dict) -> discord.Embed:
 
 def log_entry(ev: dict, user_id: int | None, told: bool) -> discord.Embed:
     revoked = ev["kind"] == "revoked"
-    e = hr.embed(f"{ev['label']} {'revoked' if revoked else 'logged'} on the website", ev["details"][:3500])
+    e = hr.embed(f"{ev['label']} {'revoked' if revoked else 'logged'} | Website", ev["details"][:3500],
+                 style.SUCCESS if revoked else style.AMBER if ev.get("discipline") else style.GREEN, log=True)
     name = ev.get("robloxUsername") or "Unknown"
     profile = f"[{name}](https://www.roblox.com/users/{ev['robloxUserId']}/profile)"
     e.add_field(name="Staff member", value=f"<@{user_id}> ({profile})" if user_id else profile)

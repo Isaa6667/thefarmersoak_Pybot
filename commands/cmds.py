@@ -2,23 +2,21 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
-EMBED_COLOUR = discord.Colour(0x355E3B)
-FOOTER = "The Farmers Oak"
+import style
 
 # The sections shown in the /cmds dropdown, in order.
 # key: (label, what it covers)
 CATEGORIES = {
     "bookings": ("Bookings", "Booking tables and looking after reservations."),
     "staff": ("Staff", "Shift announcements, leave of absence, staff documents and activity from the game."),
-    "training": ("Training", "The staff quiz, the manual and training cohorts."),
-    "hr": ("HR", "Promotions, demotions, infractions and staff profiles."),
+    "hr": ("HR", "Promotions, Roblox ranks, infractions and staff profiles."),
     "moderation": ("Moderation", "Warnings, timeouts, kicks, bans, game bans and case logs."),
     "general": ("General", "Suggestions, bot status and this list."),
 }
 
 # Which section a command lands in. Groups and standalone commands go by name,
-# plain cog commands (like /warn or /quiz) go by the cog they live in.
-# Sections with nothing in them (say, training when it's switched off) are hidden.
+# plain cog commands (like /warn) go by the cog they live in.
+# Sections with nothing in them (say, when that part of the bot is switched off) are hidden.
 BY_NAME = {
     "book": "bookings",
     "bookings": "bookings",
@@ -26,8 +24,6 @@ BY_NAME = {
     "loa": "staff",
     "documents": "staff",
     "activity": "staff",
-    "training": "training",
-    "cohort": "training",
     "staff": "hr",
     "infraction": "hr",
     "suggest": "general",
@@ -38,7 +34,6 @@ BY_NAME = {
 BY_COG = {
     "Moderation": "moderation",
     "GameBans": "moderation",
-    "TrainingQuiz": "training",
 }
 
 
@@ -76,32 +71,27 @@ def sort_commands(bot: commands.Bot) -> dict[str, list[app_commands.Command]]:
 
 def overview_embed(sections: dict) -> discord.Embed:
     total = sum(len(c) for c in sections.values())
-    e = discord.Embed(
-        title="The Farmers Oak | Commands",
-        description=(
-            "Pick a section from the menu below to see what's in it.\n"
-            "Some commands only work for staff or Management."
-        ),
-        colour=EMBED_COLOUR,
+    e = style.embed(
+        "Commands",
+        "Pick a section from the menu below to see what's in it.\n"
+        "Some commands only work for staff or Management.",
+        note=f"{total} commands",
     )
     for key, (label, about) in CATEGORIES.items():
         count = len(sections.get(key, []))
         if count:
             e.add_field(name=f"{label} ({count})", value=about, inline=False)
-    e.set_footer(text=f"{total} commands | {FOOTER}")
     return e
 
 
 def section_embed(key: str, cmds: list) -> discord.Embed:
     label, about = CATEGORIES.get(key, (key.title(), ""))
     lines = [f"`{usage(c)}`\n{c.description or 'No description yet.'}" for c in cmds]
-    e = discord.Embed(
-        title=f"Commands | {label}",
-        description=(about + "\n\n" + "\n\n".join(lines))[:4000] if lines else "Nothing here yet.",
-        colour=EMBED_COLOUR,
+    return style.embed(
+        f"Commands | {label}",
+        (about + "\n\n" + "\n\n".join(lines))[:4000] if lines else "Nothing here yet.",
+        note="<> needs filling in, [] is optional",
     )
-    e.set_footer(text=f"<> needs filling in, [] is optional | {FOOTER}")
-    return e
 
 
 class SectionPicker(discord.ui.Select):
