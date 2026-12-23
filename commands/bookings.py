@@ -767,15 +767,6 @@ class Bookings(commands.GroupCog, group_name="bookings", group_description="Tabl
         await interaction.channel.send(embed=panel_embed(), view=PanelView())
         await say(interaction, "Booking panel posted.")
 
-    @app_commands.command(name="add", description="Book a table (staff can book for anyone)")
-    @app_commands.describe(when="today, tomorrow, 24/12 or 2026-12-24", time="e.g. 19:30", party="number of guests",
-                           name="name / Roblox username for the booking", table="leave blank to pick a free table", notes="optional")
-    async def add(self, interaction: discord.Interaction, when: str, time: str, party: int, name: str,
-                  table: int | None = None, notes: str | None = None):
-        if not PUBLIC_BOOKINGS and not perms.is_staff(interaction.user):
-            raise app_commands.CheckFailure("Bookings are made by staff. Ask a member of staff to book for you.")
-        await self.book_and_reply(interaction, when, time, party, name, table, notes)
-
     @app_commands.command(name="mine", description="Your upcoming bookings, with a menu to cancel one")
     async def mine(self, interaction: discord.Interaction):
         await self.show_mine(interaction)
@@ -828,7 +819,8 @@ class Bookings(commands.GroupCog, group_name="bookings", group_description="Tabl
 # /book: short top-level command. With no options it opens the booking form.
 @app_commands.command(name="book", description="Book a table at The Farmers Oak")
 @app_commands.describe(when="today, tomorrow, 24/12 or 2026-12-24 (leave everything blank to open the form)",
-                       time="e.g. 19:30", party="number of guests", name="your Roblox username",
+                       time="e.g. 19:30", party="number of guests",
+                       name="Roblox username for the booking (staff can book for anyone)",
                        table="leave blank and we'll pick one", notes="anything we should know")
 async def book(interaction: discord.Interaction, when: str | None = None, time: str | None = None,
                party: int | None = None, name: str | None = None, table: int | None = None, notes: str | None = None):

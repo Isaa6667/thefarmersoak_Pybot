@@ -15,10 +15,12 @@ CATEGORIES = {
 }
 
 # Which section a command lands in. Groups and standalone commands go by name,
-# plain cog commands (like /warn) go by the cog they live in.
+# plain cog commands go by the cog they live in.
 # Sections with nothing in them (say, when that part of the bot is switched off) are hidden.
 BY_NAME = {
     "book": "bookings",
+    "mod": "moderation",
+    "gameban": "moderation",
     "bookings": "bookings",
     "shift": "staff",
     "loa": "staff",
@@ -47,7 +49,7 @@ def category_of(cmd) -> str:
 
 
 def usage(cmd: app_commands.Command) -> str:
-    """/bookings add <when> <time> [notes]: <> is needed, [] is optional"""
+    """/book <when> <time> [notes]: <> is needed, [] is optional"""
     parts = [f"/{cmd.qualified_name}"]
     for p in cmd.parameters:
         parts.append(f"<{p.display_name}>" if p.required else f"[{p.display_name}]")

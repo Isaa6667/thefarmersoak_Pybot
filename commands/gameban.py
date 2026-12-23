@@ -2,9 +2,9 @@
 Banning people from the Roblox game, using Roblox's own ban system (the same one as banning
 someone from your experience in Creator Hub). Moderators and up.
 
-/gameban <username> <reason> [duration] [message] [include_alts]
-/gameunban <username> <reason>
-/gamebancheck <username>
+/gameban ban <username> <reason> [duration] [message] [include_alts]
+/gameban unban <username> <reason>
+/gameban check <username>
 
 Bans cover every place in the game (ROBLOX_UNIVERSE_ID). Leave the duration blank for a permanent
 ban. Every ban and unban is posted in MOD_LOG_CHANNEL_ID.
@@ -24,7 +24,7 @@ import settings
 import style
 
 LOG_CHANNEL_ID = settings.number("MOD_LOG_CHANNEL_ID")
-SECTION = "Moderation"  # the same log channel as /warn, /ban and the rest
+SECTION = "Moderation"  # the same log channel as /mod warn, /mod ban and the rest
 MAX_DURATION = timedelta(days=3650)
 DEFAULT_MESSAGE = "You've been banned from The Farmers Oak."
 
@@ -47,7 +47,8 @@ def parse_roblox_duration(value: str | None) -> timedelta | None:
         return None
 
 
-class GameBans(commands.Cog):
+@app_commands.guild_only()
+class GameBans(commands.GroupCog, group_name="gameban", group_description="Bans from the Roblox game"):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
 
@@ -73,7 +74,7 @@ class GameBans(commands.Cog):
             await interaction.followup.send(f"There's no Roblox account called `{username}`.", ephemeral=True)
         return found
 
-    @app_commands.command(name="gameban", description="Ban someone from the Roblox game")
+    @app_commands.command(name="ban", description="Ban someone from the Roblox game")
     @app_commands.describe(
         username="their Roblox username",
         reason="why (kept private, for staff)",
@@ -129,7 +130,7 @@ class GameBans(commands.Cog):
         await self.log(e)
         await interaction.followup.send(f"**{name}** is banned from the game ({how_long.lower()}).", ephemeral=True)
 
-    @app_commands.command(name="gameunban", description="Lift someone's ban from the Roblox game")
+    @app_commands.command(name="unban", description="Lift someone's ban from the Roblox game")
     @app_commands.describe(username="their Roblox username", reason="why the ban is being lifted")
     @perms.mod_only()
     async def gameunban(self, interaction: discord.Interaction, username: str, reason: str):
@@ -156,7 +157,7 @@ class GameBans(commands.Cog):
         await self.log(e)
         await interaction.followup.send(f"**{name}** can join the game again.", ephemeral=True)
 
-    @app_commands.command(name="gamebancheck", description="Check whether someone is banned from the Roblox game")
+    @app_commands.command(name="check", description="Check whether someone is banned from the Roblox game")
     @app_commands.describe(username="their Roblox username")
     @perms.mod_only()
     async def gamebancheck(self, interaction: discord.Interaction, username: str):

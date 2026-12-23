@@ -194,8 +194,8 @@ the person themselves.
 ### Website staff portal
 
 When Management logs or revokes an action on the website, the bot DMs the staff member and posts it in
-`HR_LOG_CHANNEL_ID` (or `PORTAL_LOG_CHANNEL_ID` if you set one). Infractions, promotions and demotions
-given in Discord go on the portal too. Moderation commands (`/warn`, `/kick`...) and leave don't.
+`HR_LOG_CHANNEL_ID` (or `PORTAL_LOG_CHANNEL_ID` if you set one). Infractions and promotions
+given in Discord go on the portal too. Moderation commands (`/mod warn`, `/mod kick`...) and leave don't.
 
 There's nothing to set up if the website and the bot use the same `ROBLOX_API_KEY`. If they don't, put the same
 long random key in `PORTAL_BOT_KEY` in Cloudflare Pages and in the bot's `.env`.
@@ -208,10 +208,10 @@ portal's staff directory. If the website is down, the bot keeps trying until it'
 Moderators and up can ban people from the Roblox game with Roblox's own ban system, the same one
 as banning someone from your experience in Creator Hub. The ban covers every place in the game.
 
-- `/gameban <username> <reason>` bans permanently. Add `duration:` (like `1d`, `12h`, `2w`) for a
+- `/gameban ban <username> <reason>` bans permanently. Add `duration:` (like `1d`, `12h`, `2w`) for a
   temporary ban, and `message:` to change what they see when they try to join.
 - Their alt accounts are banned too, unless you set `include_alts:False`.
-- `/gameunban <username> <reason>` lifts a ban, and `/gamebancheck <username>` shows whether someone is banned.
+- `/gameban unban <username> <reason>` lifts a ban, and `/gameban check <username>` shows whether someone is banned.
 - Every ban and unban is posted in `MOD_LOG_CHANNEL_ID`.
 - The Roblox API key needs `universe.user-restriction:read` and `universe.user-restriction:write`.
 
@@ -223,9 +223,15 @@ the server, which is the usual reason a feature quietly isn't working.
 
 ### Moderation
 
-`/warn`, `/timeout`, `/kick` and `/ban` all DM the user (if their DMs are open), give the action
-a case number and post it in the mod log channel. `/modlogs` shows everything on a user and
-`/case` looks up one case. Moderators, Management and server admins can use these.
+Everything is under `/mod`. Moderators, Management and server admins can use these.
+
+| Command | What it does |
+|---|---|
+| `/mod warn`, `/mod timeout`, `/mod kick`, `/mod ban` | DM the user (if their DMs are open), give the action a case number and post it in the mod log channel |
+| `/mod untimeout`, `/mod unban` | undo a timeout or a ban, with a case number |
+| `/mod warnings`, `/mod removewarning`, `/mod clearwarnings` | see someone's warnings, remove one, or remove them all |
+| `/mod history` | everything on a user |
+| `/mod case` | look up one case |
 
 ## Staff activity
 
@@ -309,8 +315,7 @@ works, they just need to keep the 6 letter code.
 
 | Command | Who | What |
 |---|---|---|
-| `/book` | everyone* | Opens the booking form. You can also fill it all in at once. |
-| `/bookings add` | everyone* | Same as `/book`, staff can book for anyone |
+| `/book` | everyone* | Opens the booking form. You can also fill it all in at once, and staff can book for anyone. |
 | `/bookings mine` | everyone | Your upcoming bookings |
 | `/bookings cancel` | staff, or whoever booked it | Cancel by the 6 letter code |
 | `/bookings list` | staff | Every booking on a day |
