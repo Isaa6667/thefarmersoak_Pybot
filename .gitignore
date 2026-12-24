@@ -16,8 +16,6 @@ links_data.json
 tickets_data.json
 security_data.json
 transcripts/
-# this server's settings, made on first start (config.example.json is the template)
-config.json
 google-service-account.json
 *.tmp
 # damaged data files the bot moved aside (see jsonfile.py)

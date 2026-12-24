@@ -1,0 +1,152 @@
+{
+  "LANDLORD_ROLE_ID": [],
+  "MANAGEMENT_ROLE_ID": [
+    "1559298168447963188"
+  ],
+  "MOD_ROLE_ID": [
+    "1579980133257711816"
+  ],
+  "STAFF_ROLE_ID": [
+    "1559298132838191184"
+  ],
+  "MOD_LOG_CHANNEL_ID": "1559097878545305641",
+  "HR_LOG_CHANNEL_ID": "1581075195186118696",
+  "BOOKINGS_CHANNEL_ID": "1581075195186118696",
+  "RESERVATIONS_CHANNEL_ID": "1572362509942530148",
+  "SUGGESTIONS_CHANNEL_ID": "1581228512885346435",
+  "LOA_CHANNEL_ID": "1581075195186118696",
+  "LOA_ROLE_ID": "",
+  "SHIFT_CHANNEL_ID": "1576653442003374251",
+  "PROMOTIONS_CHANNEL_ID": "1568717370149830877",
+  "PORTAL_LOG_CHANNEL_ID": "",
+  "ACTIVITY_CHANNEL_ID": "1572362509942530148",
+  "ACTIVITY_LOG_CHANNEL_ID": "1572362509942530148",
+  "LOYALTY_LOG_CHANNEL_ID": "",
+  "ROBLOX_UNIVERSE_ID": "10774935156",
+  "ROBLOX_GROUP_ID": "972666931",
+  "GAME_LINK": "https://www.roblox.com/games/122905746336727/The-Farmers-Oak",
+  "ROLE_SYNC_GROUP": "",
+  "ROLE_SYNC_LOYALTY": "",
+  "ROLE_SYNC_MINUTES": 60,
+  "PUBLIC_BOOKINGS": true,
+  "BOOKING_REMINDER_MINUTES": 60,
+  "PRESENCE_SECONDS": 30,
+  "PRESENCE_EXTRA": "",
+  "ACTIVITY_SHEET_ID": "1uR-wOiv2pMlX7fAhvkt1mABN70Ft3acpnhrLobFOGrQ",
+  "GOOGLE_SERVICE_ACCOUNT_FILE": "google-service-account.json",
+  "ACTIVITY_DEBUG": true,
+  "DISABLED_MODULES": [],
+  "PORTAL_URL": "https://thefarmersoak.co.uk",
+  "DASHBOARD_PORT": 0,
+  "DASHBOARD_URL": "https://dash.thefarmersoak.co.uk",
+  "GUILD_ID": "1558927383992729624",
+  "tickets": {
+    "status": "open",
+    "types": [
+      {
+        "id": "support",
+        "name": "General support",
+        "description": "Questions and help",
+        "category_id": "",
+        "staff_role_ids": [],
+        "welcome": "",
+        "questions": [
+          {
+            "label": "What do you need help with?",
+            "long": true,
+            "required": true
+          }
+        ]
+      },
+      {
+        "id": "report",
+        "name": "Report a player",
+        "description": "Someone breaking the rules",
+        "category_id": "",
+        "staff_role_ids": [],
+        "welcome": "Please post any screenshots or clips you have.",
+        "questions": [
+          {
+            "label": "Who are you reporting?",
+            "long": false,
+            "required": true
+          },
+          {
+            "label": "What happened?",
+            "long": true,
+            "required": true
+          }
+        ]
+      },
+      {
+        "id": "appeal",
+        "name": "Appeal a ban",
+        "description": "Game or Discord bans",
+        "category_id": "",
+        "staff_role_ids": [],
+        "welcome": "",
+        "questions": [
+          {
+            "label": "Your Roblox username",
+            "long": false,
+            "required": true
+          },
+          {
+            "label": "Why should it be lifted?",
+            "long": true,
+            "required": true
+          }
+        ]
+      }
+    ],
+    "panel_title": "The Farmers Oak | Support Centre",
+    "panel_text": "Welcome to The Farmers Oak Support Centre!\n\nNeed assistance? Open a support ticket using the button below.\n\nOur team can help with:\n\u2022 General enquiries\n\u2022 Customer support\n\u2022 Staff assistance\n\u2022 Complaints and feedback\n\u2022 Management enquiries\n\nPlease provide as much information as possible when opening your ticket.\n\nOur team will respond as soon as possible.",
+    "panel_image": "web/ticket-panel.jpg",
+    "panel_layout": "single",
+    "log_channel_id": "",
+    "category_id": "",
+    "max_open": 1,
+    "ping_staff": true,
+    "members_can_close": true,
+    "ask_rating": true,
+    "autoclose_hours": 0,
+    "tags": {}
+  },
+  "security": {
+    "enabled": true,
+    "test_mode": true,
+    "log_channel_id": "",
+    "trusted_role_ids": [],
+    "ignored_channel_ids": [],
+    "timeout_minutes": 10,
+    "spam_messages": 7,
+    "spam_seconds": 5,
+    "max_mentions": 6,
+    "block_invites": true,
+    "block_links": false,
+    "allowed_domains": [
+      "roblox.com",
+      "thefarmersoak.co.uk",
+      "discord.com",
+      "tenor.com"
+    ],
+    "blocked_words": [],
+    "raid_joins": 8,
+    "raid_seconds": 15,
+    "raid_minutes": 10,
+    "min_account_days": 0,
+    "nuke_actions": 5,
+    "nuke_seconds": 30,
+    "nuke_trusted_role_ids": [],
+    "block_bots": true
+  },
+  "verify": {
+    "method": "bloxlink",
+    "panel_title": "Verify your Roblox account",
+    "panel_text": "Link your Roblox account to get into the rest of the server.",
+    "verified_role_id": "1559298283082354739",
+    "unverified_role_id": "",
+    "nickname": "{roblox}",
+    "log_channel_id": ""
+  }
+}

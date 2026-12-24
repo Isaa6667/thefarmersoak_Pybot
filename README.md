@@ -46,7 +46,8 @@ dashboard, or by hand and then restart.
 - **Starting fresh?** Copy `config.example.json` to `config.json` and set `GUILD_ID` to your server's ID.
   Without it, commands go global and can take up to an hour to appear.
 
-`config.json` isn't on GitHub, so updating the bot never overwrites your settings. If it has a typo the bot stops
+`config.json` is on GitHub, which is public, so never put a key or token in it. The dashboard saves to the copy on your
+host, so don't upload this one over it when you update the bot, or you'll undo changes made there. If it has a typo the bot stops
 and says which line. Every setting is described in `schema.py`.
 
 `/system status` tells you if any of these are missing.
@@ -126,10 +127,10 @@ Sign in by typing /dashboard in Discord (Landlords only)
   and there's a button for that on **Overview**.
 - Sign-ins and changes are posted in the moderation log.
 
-**Adding https.** The address is plain `http`, so someone on the same wifi could read what you do or take over
-your session. To fix that, put a domain in front of it, such as `dash.thefarmersoak.co.uk` through a Cloudflare
-Tunnel or your host's reverse proxy, and set `DASHBOARD_URL` to the `https://` address. Until then, stick to
-networks you trust.
+**https.** The dashboard is at https://dash.thefarmersoak.co.uk, through Cloudflare, and `DASHBOARD_URL` is set to that.
+In Cloudflare it needs a proxied DNS record `dash` with the host's IP, an Origin Rule rewriting the destination port to the
+bot's port, and a Configuration Rule setting SSL to Flexible, both only for that hostname. If the host changes the bot's IP
+or port, update those. Don't use the plain `http://` IP address on wifi you don't trust: others could read it.
 
 ### Tickets
 
