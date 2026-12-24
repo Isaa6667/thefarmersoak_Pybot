@@ -90,6 +90,10 @@ TAGS = {
              "team will be with you as soon as possible.",
     "follow up": "Hello {user},\n\nWe have not yet received a response from you. Please let us know whether you still require "
                  "assistance, otherwise this ticket may be closed.",
+    "apply": "Hello {user},\n\nThank you for your interest in joining The Farmers Oak team. You can apply on our website:\n"
+             "https://thefarmersoak.co.uk/apply\n\nPlease select either the **Trainee** or **Management** application and answer "
+             "every question in as much detail as possible. You will need your Roblox username, Discord username and Discord "
+             "user ID. Applicants must be 13 or over.\n\nWe wish you the best of luck with your application.",
     "conduct": "Hello {user},\n\nPlease remain respectful towards our team. Continued inappropriate behaviour may result in "
                "this ticket being closed.",
     "anything else": "Hello {user},\n\nIs there anything else we can assist you with today?",
