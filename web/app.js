@@ -140,6 +140,7 @@ function control(f, value) {
     case "number": return textInput(value, { type: "number", min: f.low, max: f.high });
     case "long": return longInput(value);
     case "words": { const [n, get] = longInput(value.join("\n")); return [n, () => get().split(/[\n,]/)]; }
+    case "lines": { const [n, get] = longInput(value.join("\n")); n.rows = Math.max(4, value.length + 1); return [n, () => get().split("\n")]; }
     case "choice": { const s = el("select", {}, Object.entries(f.choices).map(([k, v]) => el("option", { value: k }, v))); s.value = value; return [s, () => s.value]; }
     case "role": return dropdown(state.roles, value, "None", "@");
     case "roles": return several(state.roles, value, "@");

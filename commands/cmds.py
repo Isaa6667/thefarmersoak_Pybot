@@ -35,6 +35,7 @@ BY_NAME = {
     "system": "general",
     "cmds": "general",
     "ticket": "tickets",
+    "tags": "tickets",
     "security": "security",
     "verification": "security",
     "whois": "security",

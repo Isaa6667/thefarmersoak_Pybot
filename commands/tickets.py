@@ -8,7 +8,8 @@ Support tickets: private channels between a member and staff.
 /ticket status                Management: set the panel to open (green), busy (amber) or closed (red)
 /ticket claim                 staff: say you're dealing with it, or hand it back
 /ticket add, remove           staff: let someone else in, or take them out
-/ticket rename, transfer, tag staff: rename the channel, change its type, post a saved reply
+/ticket rename, transfer      staff: rename the channel, change its type
+/tags                         staff: post a saved reply, like the greeting
 /ticket list                  staff: open tickets
 /ticket block, unblock        moderators: stop someone opening tickets
 
@@ -39,9 +40,9 @@ DATA_FILE = "tickets_data.json"
 TRANSCRIPTS = Path("transcripts")
 SECTION = "Tickets"
 STATUSES = {
-    "open": ("\U0001F7E2 **Open**", "We're answering tickets as normal."),
-    "busy": ("\U0001F7E0 **Busy**", "You can open a ticket, but replies may take longer than usual."),
-    "closed": ("\U0001F534 **Closed**", "We're not taking new tickets right now. Please check back later."),
+    "open": ("\U0001F7E2 **Open**", "Our team is available and responding to tickets as normal."),
+    "busy": ("\U0001F7E0 **Busy**", "Tickets are open, but response times may be longer than usual."),
+    "closed": ("\U0001F534 **Closed**", "We are not accepting new tickets at this time. Please try again later."),
 }
 IMAGES = {".png", ".jpg", ".jpeg", ".gif", ".webp"}
 IMAGE_LIMIT, TICKET_LIMIT = 8_000_000, 25_000_000  # bytes kept per picture, and per ticket
@@ -175,15 +176,15 @@ def category_for(guild: discord.Guild, t: dict) -> discord.CategoryChannel | Non
 def check_can_open(member: discord.Member, type_id: str, data: dict) -> dict:
     t = get_type(type_id)
     if t is None:
-        raise TicketError("That kind of ticket isn't available any more.")
+        raise TicketError("This ticket type is no longer available.")
     if settings.get("tickets")["status"] == "closed":
-        raise TicketError("Tickets are closed at the moment. Please check back later.")
+        raise TicketError("We are not accepting new tickets at this time. Please try again later.")
     if member.id in data["blocked"]:
-        raise TicketError("You can't open tickets at the moment.")
+        raise TicketError("You are currently unable to open tickets. Please contact Management if you believe this is an error.")
     mine = [i for i in data["items"].values() if i["opener_id"] == member.id and i["status"] != "closed"
             and member.guild.get_channel(i["channel_id"])]
     if len(mine) >= settings.get("tickets")["max_open"]:
-        raise TicketError(f"You already have a ticket open: <#{mine[-1]['channel_id']}>")
+        raise TicketError(f"You already have an open ticket: <#{mine[-1]['channel_id']}>. Please continue your enquiry there.")
     return t
 
 
@@ -198,11 +199,11 @@ async def open_ticket(client, member: discord.Member, type_id: str, answers: lis
                 f"ticket-{num:04d}", category=category_for(guild, t), overwrites=overwrites(guild, member, type_id),
                 topic=f"{t['name']} | opened by {member} ({member.id})", reason=f"Ticket #{num} for {member}")
         except discord.Forbidden:
-            raise TicketError("I'm not allowed to make channels. Let Management know I need **Manage Channels** "
-                              "and **Manage Roles**.")
+            raise TicketError("Your ticket could not be opened. Please inform Management that the bot requires the "
+                              "**Manage Channels** and **Manage Roles** permissions.")
         except discord.HTTPException as e:
             print(f"[tickets] couldn't make a channel: {e}")
-            raise TicketError("Discord wouldn't let me open a ticket. Try again in a minute.")
+            raise TicketError("Your ticket could not be opened. Please try again shortly.")
         data["next"] += 1
         data["items"][str(num)] = {
             "type": type_id, "type_name": t["name"], "opener_id": member.id, "opener_name": str(member),
@@ -211,10 +212,11 @@ async def open_ticket(client, member: discord.Member, type_id: str, answers: lis
         }
         save(data)
 
-    e = style.embed(f"Ticket #{num} | {t['name']}", t["welcome"] or "Thanks for getting in touch. Someone will be with you soon.",
+    e = style.embed(f"Ticket #{num} | {t['name']}", t["welcome"] or (
+        "Thank you for contacting The Farmers Oak Support Centre. A member of our team will be with you as soon as possible."),
                     section=SECTION)
     for question, reply in answers:
-        e.add_field(name=question, value=reply[:1024] or "Left blank", inline=False)
+        e.add_field(name=question, value=reply[:1024] or "Not provided", inline=False)
     e.set_thumbnail(url=member.display_avatar.url)
     pings = ""
     if config["ping_staff"]:
@@ -254,7 +256,7 @@ async def finish_opening(interaction: discord.Interaction, type_id: str, answers
         channel = await open_ticket(interaction.client, interaction.user, type_id, answers)
     except TicketError as e:
         return await answer(interaction, str(e))
-    await answer(interaction, f"Your ticket is open: {channel.mention}")
+    await answer(interaction, f"Your ticket has been opened: {channel.mention}")
 
 
 async def begin(interaction: discord.Interaction, type_id: str):
@@ -275,9 +277,9 @@ async def close_ticket(client, num: str, by: str, reason: str):
         data = load()
         t = data["items"].get(num)
         if not t or t["status"] == "closed":
-            raise TicketError("That ticket is already closed.")
+            raise TicketError("This ticket has already been closed.")
         if t["status"] == "closing":
-            raise TicketError("That ticket is already being closed.")
+            raise TicketError("This ticket is already being closed.")
         t["status"] = "closing"
         save(data)
 
@@ -289,13 +291,13 @@ async def close_ticket(client, num: str, by: str, reason: str):
                 file, count = await write_transcript(channel, num, t, reason)
             except (discord.HTTPException, OSError) as e:
                 print(f"[tickets] transcript for {num} failed: {e}")
-                raise TicketError("I couldn't save the transcript, so I've left the ticket open. Try again in a minute.")
+                raise TicketError("The transcript could not be saved, so this ticket has been left open. Please try again shortly.")
             try:
                 await channel.delete(reason=f"Ticket #{num} closed by {by}")
             except discord.NotFound:
                 pass
             except discord.HTTPException as e:
-                raise TicketError(f"I couldn't delete the channel, so the ticket is still open. ({e.text or e})")
+                raise TicketError(f"The channel could not be deleted, so this ticket remains open. ({e.text or e})")
         done = True
     finally:
         async with lock:
@@ -315,11 +317,12 @@ async def close_ticket(client, num: str, by: str, reason: str):
     attachment = discord.File(io.BytesIO(file.read_bytes()), f"ticket-{num}.html") if file else None
     await log(client, e, attachment)
 
-    dm = style.embed(f"Your ticket was closed | {t['type_name']}", f"Ticket #{num} is closed.", colour=style.GREY, log=True)
+    dm = style.embed(f"Your ticket has been closed | {t['type_name']}",
+                     f"Thank you for contacting The Farmers Oak Support Centre. Ticket #{num} has now been closed.", colour=style.GREY, log=True)
     dm.add_field(name="Reason", value=reason[:1024], inline=False)
     view = discord.utils.MISSING
     if settings.get("tickets")["ask_rating"]:
-        dm.add_field(name="How did we do?", value="Pick a rating from 1 (poor) to 5 (great).", inline=False)
+        dm.add_field(name="Feedback", value="Please rate the support you received, from 1 (poor) to 5 (excellent).", inline=False)
         view = discord.ui.View(timeout=None)
         for stars in range(1, 6):
             view.add_item(RateButton(int(num), stars))
@@ -333,7 +336,7 @@ async def close_ticket(client, num: str, by: str, reason: str):
 async def close_from(interaction: discord.Interaction, num: str, reason: str):
     await interaction.response.defer(ephemeral=True, thinking=True)
     try:
-        await close_ticket(interaction.client, num, str(interaction.user), reason or "No reason given")
+        await close_ticket(interaction.client, num, str(interaction.user), reason or "No reason was provided.")
     except TicketError as e:
         await answer(interaction, str(e))
     # otherwise the channel, and this reply with it, is gone
@@ -341,6 +344,31 @@ async def close_from(interaction: discord.Interaction, num: str, reason: str):
 
 def can_close(member, t: dict) -> bool:
     return handles(member, t["type"]) or (member.id == t["opener_id"] and settings.get("tickets")["members_can_close"])
+
+
+class ReasonPicker(discord.ui.Select):
+    """the ready-made reasons, plus one for writing your own"""
+
+    def __init__(self, num: str, reasons: list[str]):
+        super().__init__(placeholder="Select a reason", options=[
+            *(discord.SelectOption(label=r, value=str(i)) for i, r in enumerate(reasons)),
+            discord.SelectOption(label="Write a different reason...", value="own")])
+        self.num, self.reasons = num, reasons
+
+    async def callback(self, interaction: discord.Interaction):
+        if self.values[0] == "own":
+            return await interaction.response.send_modal(CloseForm(self.num))
+        await close_from(interaction, self.num, self.reasons[int(self.values[0])])
+
+
+async def ask_reason(interaction: discord.Interaction, num: str, t: dict):
+    """staff pick a reason. Members closing their own ticket just get the box to type in."""
+    reasons = settings.get("tickets")["close_reasons"]
+    if not reasons or not handles(interaction.user, t["type"]):
+        return await interaction.response.send_modal(CloseForm(num))
+    view = discord.ui.View(timeout=300)
+    view.add_item(ReasonPicker(num, reasons))
+    await interaction.response.send_message("Please select a reason for closing this ticket.", view=view, ephemeral=True)
 
 
 class CloseForm(discord.ui.Modal, title="Close this ticket"):
@@ -359,16 +387,16 @@ async def claim(interaction: discord.Interaction, num: str):
         data = load()
         t = data["items"].get(num)
         if not t or t["status"] != "open":
-            return await answer(interaction, "That ticket isn't open.")
+            return await answer(interaction, "This ticket is not open.")
         if not handles(interaction.user, t["type"]):
-            return await answer(interaction, "Only staff who handle this ticket can claim it.")
+            return await answer(interaction, "Only staff assigned to this ticket type can claim it.")
         me = interaction.user.id
         if t["claimed_by"] not in (None, me) and not perms.is_management(interaction.user):
-            return await answer(interaction, f"<@{t['claimed_by']}> has already claimed this.")
+            return await answer(interaction, f"<@{t['claimed_by']}> has already claimed this ticket.")
         t["claimed_by"] = None if t["claimed_by"] == me else me
         save(data)
-    text = f"{interaction.user.mention} is looking after this ticket." if t["claimed_by"] \
-        else f"{interaction.user.mention} has handed this ticket back. Anyone can claim it."
+    text = f"{interaction.user.mention} has claimed this ticket and will be assisting you." if t["claimed_by"] \
+        else f"{interaction.user.mention} is no longer handling this ticket. Another member of the team will assist you shortly."
     await interaction.response.send_message(embed=style.embed(None, text, section=SECTION))
 
 
@@ -409,14 +437,14 @@ class StartButton(discord.ui.DynamicItem[discord.ui.Button], template=r"ticket:s
             return await answer(interaction, str(e))
         view = discord.ui.View(timeout=None)
         view.add_item(TypePicker(types))
-        await interaction.response.send_message("What's your ticket about?", view=view, ephemeral=True)
+        await interaction.response.send_message("Please select the category that best describes your enquiry.", view=view, ephemeral=True)
 
 
 class TypePicker(discord.ui.DynamicItem[discord.ui.Select], template=r"ticket:pick"):
     def __init__(self, types: list[dict] | None = None):
         options = [discord.SelectOption(label=t["name"], value=t["id"],
                                         description=t["description"] or None) for t in types or []]
-        super().__init__(discord.ui.Select(placeholder="What's it about?", custom_id="ticket:pick",
+        super().__init__(discord.ui.Select(placeholder="Select a category", custom_id="ticket:pick",
                                            options=options or [discord.SelectOption(label="-", value="-")]))
 
     @classmethod
@@ -435,7 +463,7 @@ class TypePicker(discord.ui.DynamicItem[discord.ui.Select], template=r"ticket:pi
 
 class TicketButton(discord.ui.DynamicItem[discord.ui.Button], template=r"ticket:(?P<what>close|claim|yes|no):(?P<num>\d+)"):
     LOOKS = {"close": ("Close", discord.ButtonStyle.danger), "claim": ("Claim", discord.ButtonStyle.success),
-             "yes": ("Yes, close it", discord.ButtonStyle.success), "no": ("I still need help", discord.ButtonStyle.secondary)}
+             "yes": ("Yes, close it", discord.ButtonStyle.success), "no": ("No, keep it open", discord.ButtonStyle.secondary)}
 
     def __init__(self, what: str, num: int):
         label, look = self.LOOKS[what]
@@ -451,17 +479,17 @@ class TicketButton(discord.ui.DynamicItem[discord.ui.Button], template=r"ticket:
             return await claim(interaction, self.num)
         t = load()["items"].get(self.num)
         if not t or t["status"] != "open":
-            return await answer(interaction, "That ticket isn't open.")
+            return await answer(interaction, "This ticket is not open.")
         if self.what == "close":
             if not can_close(interaction.user, t):
                 return await answer(interaction, "Only staff can close this ticket.")
-            return await interaction.response.send_modal(CloseForm(self.num))
+            return await ask_reason(interaction, self.num, t)
         if interaction.user.id != t["opener_id"]:
-            return await answer(interaction, "That's for whoever opened the ticket to answer.")
+            return await answer(interaction, "Only the ticket creator can respond to this request.")
         if self.what == "yes":
-            return await close_from(interaction, self.num, "The member said it's sorted")
+            return await close_from(interaction, self.num, t.get("close_reason") or "The ticket creator confirmed that their enquiry has been resolved.")
         await interaction.response.edit_message(view=None)
-        await interaction.followup.send(f"{interaction.user.mention} still needs help, so this is staying open.")
+        await interaction.followup.send(f"{interaction.user.mention} still requires assistance, so this ticket will remain open.")
 
 
 class RateButton(discord.ui.DynamicItem[discord.ui.Button], template=r"ticket:rate:(?P<num>\d+):(?P<stars>[1-5])"):
@@ -479,11 +507,11 @@ class RateButton(discord.ui.DynamicItem[discord.ui.Button], template=r"ticket:ra
             data = load()
             t = data["items"].get(self.num)
             if not t or t["opener_id"] != interaction.user.id:
-                return await answer(interaction, "That ticket isn't yours to rate.")
+                return await answer(interaction, "Only the ticket creator can rate this ticket.")
             t["rating"] = self.stars
             save(data)
         await interaction.response.edit_message(view=None)
-        await interaction.followup.send(f"Thanks, you rated ticket #{self.num} {self.stars} out of 5.")
+        await interaction.followup.send(f"Thank you for your feedback. You rated ticket #{self.num} {self.stars} out of 5.")
         e = style.embed(f"Ticket #{self.num} rated {self.stars}/5", section=SECTION, log=True)
         e.add_field(name="By", value=interaction.user.mention)
         e.add_field(name="Claimed by", value=f"<@{t['claimed_by']}>" if t["claimed_by"] else "Nobody")
@@ -583,6 +611,10 @@ async def type_choices(interaction: discord.Interaction, current: str) -> list[a
             if current.lower() in t["name"].lower()]
 
 
+async def reason_choices(interaction: discord.Interaction, current: str) -> list[app_commands.Choice[str]]:
+    return [app_commands.Choice(name=r, value=r) for r in settings.get("tickets")["close_reasons"] if current.lower() in r.lower()]
+
+
 async def tag_choices(interaction: discord.Interaction, current: str) -> list[app_commands.Choice[str]]:
     return [app_commands.Choice(name=n, value=n) for n in settings.get("tickets")["tags"] if current.lower() in n][:25]
 
@@ -611,9 +643,9 @@ class Tickets(commands.GroupCog, group_name="ticket", group_description="Support
         """the ticket this command was used in"""
         num, t = by_channel(load(), interaction.channel_id)
         if not t:
-            raise app_commands.AppCommandError("Use that inside a ticket.")
+            raise app_commands.AppCommandError("This command can only be used inside a ticket.")
         if staff and not handles(interaction.user, t["type"]):
-            raise app_commands.AppCommandError("Only staff who handle this ticket can do that.")
+            raise app_commands.AppCommandError("Only staff assigned to this ticket type can use this command.")
         return num, t
 
     @commands.Cog.listener()
@@ -659,12 +691,12 @@ class Tickets(commands.GroupCog, group_name="ticket", group_description="Support
         notice = min(WARNING, hours * 1800)
         if warned and warned > last.created_at.timestamp():
             if now - warned >= notice:
-                await close_ticket(self.bot, num, str(self.bot.user), "No reply")
+                await close_ticket(self.bot, num, str(self.bot.user), "No response was received from the ticket creator.")
             return
         if now - last.created_at.timestamp() < hours * 3600 - notice:
             return
-        await channel.send(f"<@{t['opener_id']}> do you still need help? If we don't hear from you, "
-                           f"this closes <t:{int(now + notice)}:R>.")
+        await channel.send(f"<@{t['opener_id']}>, do you still require assistance? If we do not receive a response, "
+                           f"this ticket will be closed <t:{int(now + notice)}:R>.")
         async with lock:
             data = load()
             data["items"][num]["warned_at"] = int(now)
@@ -721,7 +753,8 @@ class Tickets(commands.GroupCog, group_name="ticket", group_description="Support
         await begin(interaction, about)
 
     @app_commands.command(name="close", description="Close this ticket")
-    @app_commands.describe(reason="Sent to whoever opened it")
+    @app_commands.describe(reason="Pick one or write your own. It is sent to the ticket creator")
+    @app_commands.autocomplete(reason=reason_choices)
     async def close(self, interaction: discord.Interaction, reason: app_commands.Range[str, 1, 500] = ""):
         num, t = await self.here(interaction, staff=False)
         if not can_close(interaction.user, t):
@@ -729,13 +762,23 @@ class Tickets(commands.GroupCog, group_name="ticket", group_description="Support
         await close_from(interaction, num, reason)
 
     @app_commands.command(name="closerequest", description="Ask the member if this ticket can be closed")
-    async def closerequest(self, interaction: discord.Interaction):
+    @app_commands.describe(reason="Pick one or write your own. It becomes the close reason if they agree")
+    @app_commands.autocomplete(reason=reason_choices)
+    async def closerequest(self, interaction: discord.Interaction, reason: app_commands.Range[str, 1, 500] = ""):
         num, t = await self.here(interaction)
+        async with lock:
+            data = load()
+            data["items"][num]["close_reason"] = reason
+            save(data)
+        e = style.embed("Close request", f"{interaction.user.mention} has requested to close this ticket. "
+                        "Please confirm whether your enquiry has been resolved.", section=SECTION)
+        if reason:
+            e.add_field(name="Reason", value=reason, inline=False)
         view = discord.ui.View(timeout=None)
         view.add_item(TicketButton("yes", int(num)))
         view.add_item(TicketButton("no", int(num)))
         await interaction.response.send_message(
-            f"<@{t['opener_id']}>", embed=style.embed("All sorted?", "Can we close this ticket?", section=SECTION),
+            f"<@{t['opener_id']}>", embed=e,
             view=view, allowed_mentions=discord.AllowedMentions(users=True))
 
     @app_commands.command(name="claim", description="Look after this ticket, or hand it back")
@@ -748,15 +791,15 @@ class Tickets(commands.GroupCog, group_name="ticket", group_description="Support
         await self.here(interaction)
         await interaction.channel.set_permissions(member, view_channel=True, send_messages=True, read_message_history=True,
                                                   attach_files=True, reason=f"Added to the ticket by {interaction.user}")
-        await interaction.response.send_message(f"Added {member.mention}.")
+        await interaction.response.send_message(f"{member.mention} has been added to this ticket.")
 
     @app_commands.command(name="remove", description="Take someone out of this ticket")
     async def remove(self, interaction: discord.Interaction, member: discord.Member):
         _, t = await self.here(interaction)
         if member.id == t["opener_id"] or member.id == self.bot.user.id:
-            return await answer(interaction, "They can't be taken out. Close the ticket instead.")
+            return await answer(interaction, "This member cannot be removed. Please close the ticket instead.")
         await interaction.channel.set_permissions(member, overwrite=None, reason=f"Removed from the ticket by {interaction.user}")
-        await interaction.response.send_message(f"Removed {member.mention}. Staff roles can still see the ticket.")
+        await interaction.response.send_message(f"{member.mention} has been removed from this ticket.")
 
     @app_commands.command(name="rename", description="Rename this ticket's channel")
     async def rename(self, interaction: discord.Interaction, name: app_commands.Range[str, 1, 80]):
@@ -766,8 +809,8 @@ class Tickets(commands.GroupCog, group_name="ticket", group_description="Support
         try:
             await asyncio.wait_for(interaction.channel.edit(name=f"{re.sub(r'[^a-z0-9]+', '-', name.lower()).strip('-')}-{num}"), 10)
         except asyncio.TimeoutError:
-            return await answer(interaction, "Discord only allows two renames every 10 minutes. Try again later.")
-        await answer(interaction, "Renamed.")
+            return await answer(interaction, "Discord limits channels to two renames every 10 minutes. Please try again later.")
+        await answer(interaction, "The ticket has been renamed.")
 
     @app_commands.command(name="transfer", description="Change what kind of ticket this is, and who handles it")
     @app_commands.describe(to="The new type")
@@ -776,7 +819,7 @@ class Tickets(commands.GroupCog, group_name="ticket", group_description="Support
         num, t = await self.here(interaction)
         new = get_type(to)
         if new is None:
-            return await answer(interaction, "Pick a type from the list.")
+            return await answer(interaction, "Please select a ticket type from the list.")
         await interaction.response.defer()
         channel, guild = interaction.channel, interaction.guild
         opener = guild.get_member(t["opener_id"]) or discord.Object(t["opener_id"], type=discord.Member)
@@ -793,17 +836,8 @@ class Tickets(commands.GroupCog, group_name="ticket", group_description="Support
             save(data)
         own = {int(r) for r in new["staff_role_ids"]} or perms.mod_roles()
         pings = " ".join(f"<@&{r}>" for r in own if guild.get_role(r)) if settings.get("tickets")["ping_staff"] else ""
-        await interaction.followup.send(f"{pings} This is now a **{new['name']}** ticket.".strip(),
+        await interaction.followup.send(f"{pings} This ticket has been transferred to **{new['name']}**. A member of the team will assist you shortly.".strip(),
                                         allowed_mentions=discord.AllowedMentions(roles=True))
-
-    @app_commands.command(name="tag", description="Post a saved reply")
-    @app_commands.autocomplete(name=tag_choices)
-    async def tag(self, interaction: discord.Interaction, name: str):
-        await self.here(interaction)
-        text = settings.get("tickets")["tags"].get(name.lower())
-        if not text:
-            return await answer(interaction, "There's no saved reply with that name. Add them on the dashboard.")
-        await interaction.response.send_message(text, allowed_mentions=discord.AllowedMentions.none())
 
     @app_commands.command(name="list", description="Every open ticket you handle")
     async def list(self, interaction: discord.Interaction):
@@ -811,7 +845,7 @@ class Tickets(commands.GroupCog, group_name="ticket", group_description="Support
         lines = [f"**#{n}** <#{t['channel_id']}> {t['type_name']}, <@{t['opener_id']}>, <t:{t['opened_at']}:R>"
                  + (f", claimed by <@{t['claimed_by']}>" if t["claimed_by"] else "") for n, t in mine]
         await interaction.response.send_message(embed=style.embed(
-            "Open tickets", "\n".join(lines[:25]) or "None right now.", section=SECTION, note=f"{len(lines)} open"), ephemeral=True)
+            "Open tickets", "\n".join(lines[:25]) or "There are no open tickets.", section=SECTION, note=f"{len(lines)} open"), ephemeral=True)
 
     @app_commands.command(name="block", description="Stop someone opening tickets")
     @perms.mod_only()
@@ -828,7 +862,7 @@ class Tickets(commands.GroupCog, group_name="ticket", group_description="Support
             data = load()
             data["blocked"] = [i for i in data["blocked"] if i != member.id] + ([member.id] if blocked else [])
             save(data)
-        await answer(interaction, f"{member.mention} {'can no longer' if blocked else 'can'} open tickets.")
+        await answer(interaction, f"{member.mention} {'can no longer' if blocked else 'can now'} open tickets.")
         e = style.embed(f"Tickets {'blocked' if blocked else 'unblocked'}", colour=style.RED if blocked else style.SUCCESS,
                         section=SECTION, log=True)
         e.add_field(name="Member", value=f"{member.mention} (`{member.id}`)")
@@ -836,5 +870,25 @@ class Tickets(commands.GroupCog, group_name="ticket", group_description="Support
         await log(self.bot, e)
 
 
+class Tags(commands.Cog):
+    @app_commands.command(name="tags", description="Post a saved reply in this ticket")
+    @app_commands.describe(name="Which reply, like greeting")
+    @app_commands.autocomplete(name=tag_choices)
+    @app_commands.guild_only()
+    async def tags(self, interaction: discord.Interaction, name: str):
+        num, t = by_channel(load(), interaction.channel_id)
+        if not t:
+            return await answer(interaction, "This command can only be used inside a ticket.")
+        if not handles(interaction.user, t["type"]):
+            return await answer(interaction, "Only staff assigned to this ticket type can use this command.")
+        text = settings.get("tickets")["tags"].get(name.strip().lower())
+        if not text:
+            return await answer(interaction, "There is no saved reply with that name. Please select one from the list.")
+        text = text.replace("{user}", f"<@{t['opener_id']}>").replace("{staff}", interaction.user.display_name)
+        await interaction.response.send_message(text[:2000], allowed_mentions=discord.AllowedMentions(
+            everyone=False, roles=False, users=[discord.Object(t["opener_id"])]))
+
+
 async def setup(bot: commands.Bot):
+    await bot.add_cog(Tags())
     await bot.add_cog(Tickets(bot))

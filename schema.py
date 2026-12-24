@@ -16,7 +16,7 @@ SNOWFLAKE = re.compile(r"\d{15,21}")
 @dataclass
 class Field:
     name: str
-    kind: str       # bool, number, text, long, choice, words, role, roles, channel, channels, category, types, tags, modules
+    kind: str       # bool, number, text, long, choice, words, role, roles, channel, channels, category, types, tags, lines, modules
     label: str
     default: object = ""
     help: str = ""
@@ -65,6 +65,37 @@ Our team can help with:
 Please provide as much information as possible when opening your ticket.
 
 Our team will respond as soon as possible."""
+CLOSE_REASONS = [
+    "Your enquiry has been successfully resolved.",
+    "The customer no longer requires support.",
+    "No response was received from the ticket creator.",
+    "This enquiry has already been raised in another ticket.",
+    "The requested information has been provided.",
+    "The ticket creator has requested that their enquiry be withdrawn.",
+    "The ticket has been closed following a management or staff decision.",
+    "The ticket has been closed due to inappropriate behaviour.",
+    "The ticket has been closed for another reason.",
+]
+# {user} is whoever opened the ticket, {staff} is whoever sends the reply
+TAGS = {
+    "greeting": "Hello {user},\n\nThank you for contacting The Farmers Oak Support Centre. My name is {staff} and I will be "
+                "assisting you today.\n\nHow may I help you?",
+    "more info": "Hello {user},\n\nSo that we can look into this further, please provide as much detail as possible, including "
+                 "any usernames, dates and screenshots that may be relevant.",
+    "investigating": "Hello {user},\n\nThank you for the information provided. We are currently looking into your enquiry and "
+                     "will update you as soon as possible.",
+    "escalated": "Hello {user},\n\nYour enquiry has been passed to a senior member of the team for review. They will respond "
+                 "to you in this ticket as soon as they are available.",
+    "delay": "Hello {user},\n\nWe apologise for the delay in responding. Your enquiry is important to us and a member of the "
+             "team will be with you as soon as possible.",
+    "follow up": "Hello {user},\n\nWe have not yet received a response from you. Please let us know whether you still require "
+                 "assistance, otherwise this ticket may be closed.",
+    "conduct": "Hello {user},\n\nPlease remain respectful towards our team. Continued inappropriate behaviour may result in "
+               "this ticket being closed.",
+    "anything else": "Hello {user},\n\nIs there anything else we can assist you with today?",
+    "closing": "Hello {user},\n\nThank you for contacting The Farmers Oak. As your enquiry has now been dealt with, this ticket "
+               "will be closed shortly. We hope to see you at the pub soon.",
+}
 # what the panel said before. A config.json that still has these gets the new wording.
 OLD_PANEL = {"panel_title": "Need a hand?", "panel_text": "Pick what it's about and we'll open a private channel for you."}
 
@@ -109,7 +140,8 @@ SECTIONS = [
         Field("ask_rating", "bool", "Ask for a rating afterwards", True),
         Field("autoclose_hours", "number", "Close after this many hours without a reply", 0,
               "Only counts while staff are waiting on the member, who gets a warning a day before. 0 turns it off.", high=2000),
-        Field("tags", "tags", "Saved replies", {}, "Staff post these with /ticket tag."),
+        Field("close_reasons", "lines", "Close reasons", CLOSE_REASONS, "One per line, up to 24. Staff pick from these when closing a ticket."),
+        Field("tags", "tags", "Saved replies", TAGS, "Staff post these with /tags. {user} becomes the ticket creator and {staff} the sender."),
     ]),
     Section("security", "Security", "Protects the server from spam, raids and rogue staff accounts.", [
         Field("enabled", "bool", "Security is on", True),
@@ -280,6 +312,12 @@ def clean(f: Field, value):
     if f.kind == "words":
         parts = value if isinstance(value, list) else str(value).split(",")
         return list(dict.fromkeys(w for w in (_text(p, 100).lower() for p in parts) if w))[:500]
+    if f.kind == "lines":
+        lines = value if isinstance(value, list) else str(value).split("\n")
+        lines = list(dict.fromkeys(line for line in (_text(v, 100) for v in lines) if line))
+        if len(lines) > 24:  # Discord lists hold 25, and one is for writing your own
+            raise Invalid("can have up to 24 lines")
+        return lines
     if f.kind == "modules":
         return [m.removesuffix(".py") for m in _ids(value) if re.fullmatch(r"\w+(\.py)?", m)]
     if f.kind == "types":

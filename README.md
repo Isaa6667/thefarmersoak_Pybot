@@ -146,11 +146,12 @@ rating to fill in, and deletes the channel. If the transcript can't be saved, th
 | `/ticket panel` | Management | Post the panel. You only need to once: it updates itself when settings change |
 | `/ticket status` | Management | Show green (open), amber (busy) or red (closed) on the panel. Red stops new tickets |
 | `/ticket new` | anyone | Open a ticket without the panel |
-| `/ticket close` | staff, or whoever opened it | Close it, with a reason |
-| `/ticket closerequest` | staff | Ask the member if it can be closed |
+| `/ticket close` | staff, or whoever opened it | Close it. Staff can pick a ready-made reason or write their own |
+| `/ticket closerequest` | staff | Ask the member if it can be closed, with a suggested reason |
 | `/ticket claim` | staff | Say you're dealing with it. Again hands it back |
 | `/ticket add`, `/ticket remove` | staff | Let someone in, or take them out |
-| `/ticket transfer`, `/ticket rename`, `/ticket tag` | staff | Change its type, rename it, post a saved reply |
+| `/ticket transfer`, `/ticket rename` | staff | Change its type, or rename it |
+| `/tags` | staff | Post a saved reply, like `greeting` or `more info` |
 | `/ticket list` | staff | Open tickets you handle |
 | `/ticket block`, `/ticket unblock` | moderators | Stop someone opening tickets |
 

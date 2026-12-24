@@ -81,6 +81,8 @@ def config() -> dict:
         for name, old in schema.OLD_PANEL.items():
             if tickets.get(name) == old:
                 del tickets[name]  # never changed, so use the new default
+        if not tickets.get("tags") and "close_reasons" not in tickets:
+            tickets.pop("tags", None)  # from before there were ready-made replies
     _config = data
     return data
 

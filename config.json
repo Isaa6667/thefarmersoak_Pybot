@@ -110,7 +110,28 @@
     "members_can_close": true,
     "ask_rating": true,
     "autoclose_hours": 0,
-    "tags": {}
+    "close_reasons": [
+      "Your enquiry has been successfully resolved.",
+      "The customer no longer requires support.",
+      "No response was received from the ticket creator.",
+      "This enquiry has already been raised in another ticket.",
+      "The requested information has been provided.",
+      "The ticket creator has requested that their enquiry be withdrawn.",
+      "The ticket has been closed following a management or staff decision.",
+      "The ticket has been closed due to inappropriate behaviour.",
+      "The ticket has been closed for another reason."
+    ],
+    "tags": {
+      "greeting": "Hello {user},\n\nThank you for contacting The Farmers Oak Support Centre. My name is {staff} and I will be assisting you today.\n\nHow may I help you?",
+      "more info": "Hello {user},\n\nSo that we can look into this further, please provide as much detail as possible, including any usernames, dates and screenshots that may be relevant.",
+      "investigating": "Hello {user},\n\nThank you for the information provided. We are currently looking into your enquiry and will update you as soon as possible.",
+      "escalated": "Hello {user},\n\nYour enquiry has been passed to a senior member of the team for review. They will respond to you in this ticket as soon as they are available.",
+      "delay": "Hello {user},\n\nWe apologise for the delay in responding. Your enquiry is important to us and a member of the team will be with you as soon as possible.",
+      "follow up": "Hello {user},\n\nWe have not yet received a response from you. Please let us know whether you still require assistance, otherwise this ticket may be closed.",
+      "conduct": "Hello {user},\n\nPlease remain respectful towards our team. Continued inappropriate behaviour may result in this ticket being closed.",
+      "anything else": "Hello {user},\n\nIs there anything else we can assist you with today?",
+      "closing": "Hello {user},\n\nThank you for contacting The Farmers Oak. As your enquiry has now been dealt with, this ticket will be closed shortly. We hope to see you at the pub soon."
+    }
   },
   "security": {
     "enabled": true,
