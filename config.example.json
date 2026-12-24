@@ -106,7 +106,7 @@
     "log_channel_id": "",
     "category_id": "",
     "max_open": 1,
-    "ping_staff": true,
+    "ping_on_open": false,
     "members_can_close": true,
     "ask_rating": true,
     "autoclose_hours": 0,

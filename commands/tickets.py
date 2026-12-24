@@ -219,12 +219,13 @@ async def open_ticket(client, member: discord.Member, type_id: str, answers: lis
         e.add_field(name=question, value=reply[:1024] or "Not provided", inline=False)
     e.set_thumbnail(url=member.display_avatar.url)
     pings = ""
-    if config["ping_staff"]:
+    if config["ping_on_open"]:
         own = {int(r) for r in t["staff_role_ids"]} or perms.mod_roles()
         pings = " ".join(f"<@&{r}>" for r in own if guild.get_role(r))
     try:
         first = await channel.send(f"{member.mention} {pings}".strip(), embed=e, view=ticket_view(num),
-                                   allowed_mentions=discord.AllowedMentions(users=True, roles=True, everyone=False))
+                                   allowed_mentions=discord.AllowedMentions(users=True, roles=True, everyone=False)
+                                   if config["ping_on_open"] else discord.AllowedMentions.none())
         await first.pin()
     except discord.HTTPException as err:
         print(f"[tickets] ticket {num} is open, but its first message had a problem: {err}")
@@ -835,7 +836,7 @@ class Tickets(commands.GroupCog, group_name="ticket", group_description="Support
             data["items"][num].update(type=to, type_name=new["name"], claimed_by=None)
             save(data)
         own = {int(r) for r in new["staff_role_ids"]} or perms.mod_roles()
-        pings = " ".join(f"<@&{r}>" for r in own if guild.get_role(r)) if settings.get("tickets")["ping_staff"] else ""
+        pings = " ".join(f"<@&{r}>" for r in own if guild.get_role(r))
         await interaction.followup.send(f"{pings} This ticket has been transferred to **{new['name']}**. A member of the team will assist you shortly.".strip(),
                                         allowed_mentions=discord.AllowedMentions(roles=True))
 
@@ -885,8 +886,8 @@ class Tags(commands.Cog):
         if not text:
             return await answer(interaction, "There is no saved reply with that name. Please select one from the list.")
         text = text.replace("{user}", f"<@{t['opener_id']}>").replace("{staff}", interaction.user.display_name)
-        # their name still shows as a mention, it just does not notify them
-        await interaction.response.send_message(text[:2000], allowed_mentions=discord.AllowedMentions.none())
+        await interaction.response.send_message(text[:2000], allowed_mentions=discord.AllowedMentions(
+            everyone=False, roles=False, users=[discord.Object(t["opener_id"])]))
 
 
 async def setup(bot: commands.Bot):

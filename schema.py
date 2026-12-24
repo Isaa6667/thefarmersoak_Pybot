@@ -139,7 +139,7 @@ SECTIONS = [
         Field("log_channel_id", "channel", "Transcripts and ticket log", help="Keep this private: transcripts hold what people wrote."),
         Field("category_id", "category", "Category for new tickets", help="A ticket type can have its own instead."),
         Field("max_open", "number", "Open tickets per person", 1, low=1, high=10),
-        Field("ping_staff", "bool", "Ping staff when a ticket opens", True),
+        Field("ping_on_open", "bool", "Ping the member and staff when a ticket opens", False),
         Field("members_can_close", "bool", "Members can close their own ticket", True),
         Field("ask_rating", "bool", "Ask for a rating afterwards", True),
         Field("autoclose_hours", "number", "Close after this many hours without a reply", 0,
