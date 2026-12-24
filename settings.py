@@ -76,6 +76,11 @@ def config() -> dict:
     for name in SECRETS:
         if data.get(name):
             print(f"!! {name} is in config.json. It's a secret: move it to .env. It's ignored where it is.")
+    tickets = data.get("tickets")
+    if isinstance(tickets, dict):
+        for name, old in schema.OLD_PANEL.items():
+            if tickets.get(name) == old:
+                del tickets[name]  # never changed, so use the new default
     _config = data
     return data
 

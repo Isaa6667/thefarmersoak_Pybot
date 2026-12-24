@@ -38,17 +38,35 @@ class Section:
 QUESTION = {"label": "What do you need help with?", "long": True, "required": True}
 
 TICKET_TYPES = [
-    {"id": "support", "name": "General support", "emoji": "\U0001F4AC", "description": "Questions and help",
+    {"id": "support", "name": "General support", "description": "Questions and help",
      "category_id": "", "staff_role_ids": [], "welcome": "", "questions": [QUESTION]},
-    {"id": "report", "name": "Report a player", "emoji": "\U0001F6A8", "description": "Someone breaking the rules",
+    {"id": "report", "name": "Report a player", "description": "Someone breaking the rules",
      "category_id": "", "staff_role_ids": [], "welcome": "Please post any screenshots or clips you have.",
      "questions": [{"label": "Who are you reporting?", "long": False, "required": True},
                    {"label": "What happened?", "long": True, "required": True}]},
-    {"id": "appeal", "name": "Appeal a ban", "emoji": "\u2696\uFE0F", "description": "Game or Discord bans",
+    {"id": "appeal", "name": "Appeal a ban", "description": "Game or Discord bans",
      "category_id": "", "staff_role_ids": [], "welcome": "",
      "questions": [{"label": "Your Roblox username", "long": False, "required": True},
                    {"label": "Why should it be lifted?", "long": True, "required": True}]},
 ]
+
+PANEL_TITLE = "The Farmers Oak | Support Centre"
+PANEL_TEXT = """Welcome to The Farmers Oak Support Centre!
+
+Need assistance? Open a support ticket using the button below.
+
+Our team can help with:
+\u2022 General enquiries
+\u2022 Customer support
+\u2022 Staff assistance
+\u2022 Complaints and feedback
+\u2022 Management enquiries
+
+Please provide as much information as possible when opening your ticket.
+
+Our team will respond as soon as possible."""
+# what the panel said before. A config.json that still has these gets the new wording.
+OLD_PANEL = {"panel_title": "Need a hand?", "panel_text": "Pick what it's about and we'll open a private channel for you."}
 
 GAME = "https://www.roblox.com/games/122905746336727/The-Farmers-Oak"
 
@@ -75,10 +93,14 @@ SECTIONS = [
         Field("LOYALTY_LOG_CHANNEL_ID", "channel", "Loyalty point changes"),
     ], restart=True, flat=True),
     Section("tickets", "Tickets", "Private channels between a member and staff. Post the panel once with /ticket panel.", [
+        Field("status", "choice", "Ticket status", "open", "Shown on the panel. Closed stops new tickets; ones already open carry on.",
+              choices={"open": "Green: open", "busy": "Amber: busy, replies may be slow", "closed": "Red: closed"}),
         Field("types", "types", "Ticket types", TICKET_TYPES, "Up to 10. With no staff roles picked, Moderators handle it. Management can always see every ticket."),
-        Field("panel_title", "text", "Panel title", "Need a hand?"),
-        Field("panel_text", "long", "Panel text", "Pick what it's about and we'll open a private channel for you."),
-        Field("panel_style", "choice", "Panel style", "buttons", choices={"buttons": "Buttons", "dropdown": "Dropdown"}),
+        Field("panel_title", "text", "Panel title", PANEL_TITLE),
+        Field("panel_text", "long", "Panel text", PANEL_TEXT),
+        Field("panel_image", "text", "Panel picture", "web/ticket-panel.jpg", "A picture in the web folder, or an https link. Blank for none."),
+        Field("panel_layout", "choice", "Panel layout", "single",
+              choices={"single": "One Open Ticket button", "buttons": "A button for each type", "dropdown": "A dropdown"}),
         Field("log_channel_id", "channel", "Transcripts and ticket log", help="Keep this private: transcripts hold what people wrote."),
         Field("category_id", "category", "Category for new tickets", help="A ticket type can have its own instead."),
         Field("max_open", "number", "Open tickets per person", 1, low=1, high=10),
@@ -116,7 +138,10 @@ SECTIONS = [
         Field("nuke_trusted_role_ids", "roles", "Never act on", [], "The server owner is always skipped."),
         Field("block_bots", "bool", "Kick bots that weren't added by a Landlord", True),
     ]),
-    Section("verify", "Verification", "Links Discord members to their Roblox account. This does what Bloxlink did.", [
+    Section("verify", "Verification", "Links Discord members to their Roblox account.", [
+        Field("method", "choice", "How people verify", "bloxlink", "Bloxlink has to stay in the server, with BLOXLINK_API_KEY in .env. "
+              "Without a key it uses the Roblox About instead.",
+              choices={"bloxlink": "Through Bloxlink", "about": "Words in their Roblox About (no Bloxlink needed)"}),
         Field("panel_title", "text", "Panel title", "Verify your Roblox account"),
         Field("panel_text", "long", "Panel text", "Link your Roblox account to get into the rest of the server."),
         Field("verified_role_id", "role", "Role for verified members"),
@@ -219,8 +244,7 @@ def _types(value) -> list[dict]:
         if len(questions) > 5:
             raise Invalid(f"has too many questions on {name} (Discord allows 5)")
         category = _snowflakes(t.get("category_id", ""))
-        out.append({"id": key, "name": name, "emoji": _text(t.get("emoji", ""), 60),
-                    "description": _text(t.get("description", ""), 100), "category_id": category[0] if category else "",
+        out.append({"id": key, "name": name, "description": _text(t.get("description", ""), 100), "category_id": category[0] if category else "",
                     "staff_role_ids": _snowflakes(t.get("staff_role_ids", [])),
                     "welcome": _text(t.get("welcome", ""), 1000), "questions": questions})
     return out
