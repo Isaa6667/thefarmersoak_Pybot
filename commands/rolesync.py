@@ -5,7 +5,7 @@ Discord roles that follow Roblox: the group rank, and the loyalty tier.
     /sync member @user   update someone's roles (moderators)
     /sync all            update everyone (Management); also runs by itself every ROLE_SYNC_MINUTES
 
-Set up in .env (each role can be one ID or a few separated by spaces):
+Set up in config.json (each role can be one ID or a few separated by spaces):
 
     # Roblox group rank number = Discord role(s). People get the role(s) for their exact rank.
     ROLE_SYNC_GROUP=30:111111111111111111, 70:222222222222222222, 180:333333333333333333 444444444444444444
@@ -14,7 +14,7 @@ Set up in .env (each role can be one ID or a few separated by spaces):
     ROLE_SYNC_MINUTES=60
 
 Only roles listed in those two settings are ever added or taken away. Anyone whose Roblox account
-can't be found (not verified with Bloxlink and not linked with /staff roblox) is left alone.
+can't be found (not verified and not linked with /staff roblox) is left alone.
 The bot's own role has to be above these roles in Server Settings > Roles, or Discord won't let it.
 """
 import asyncio
@@ -100,7 +100,7 @@ class RoleSync(commands.GroupCog, group_name="sync", group_description="Discord 
         """the managed roles this member should have, and a line saying why. None = leave them alone."""
         acc = await self.account(member, fresh)
         if not acc:
-            return None, "no Roblox account found (verify with Bloxlink)"
+            return None, "no Roblox account found (use /verify)"
         rank = await group_rank(acc["id"])
         roles = set(BY_RANK.get(str(rank), set()))
         why = f"{acc['name']}: group rank {rank}"
@@ -168,7 +168,7 @@ class RoleSync(commands.GroupCog, group_name="sync", group_description="Discord 
     async def on_member_join(self, member: discord.Member):
         if not MANAGED:
             return
-        await asyncio.sleep(30)  # give them a moment to verify with Bloxlink
+        await asyncio.sleep(30)  # give them a moment to verify
         try:
             await self.apply(member, fresh=True)
         except (discord.HTTPException, *roblox.ERRORS) as e:
@@ -176,7 +176,7 @@ class RoleSync(commands.GroupCog, group_name="sync", group_description="Discord 
 
     async def run_one(self, interaction: discord.Interaction, member: discord.Member):
         if not MANAGED:
-            await interaction.response.send_message("Role sync isn't set up yet: add ROLE_SYNC_GROUP to .env.", ephemeral=True)
+            await interaction.response.send_message("Role sync isn't set up yet: add ROLE_SYNC_GROUP to config.json.", ephemeral=True)
             return
         await interaction.response.defer(ephemeral=True, thinking=True)
         try:
@@ -202,7 +202,7 @@ class RoleSync(commands.GroupCog, group_name="sync", group_description="Discord 
     @perms.management_only()
     async def everyone(self, interaction: discord.Interaction):
         if not MANAGED:
-            await interaction.response.send_message("Role sync isn't set up yet: add ROLE_SYNC_GROUP to .env.", ephemeral=True)
+            await interaction.response.send_message("Role sync isn't set up yet: add ROLE_SYNC_GROUP to config.json.", ephemeral=True)
             return
         if self.running.locked():
             await interaction.response.send_message("A sync is already running, give it a few minutes.", ephemeral=True)
@@ -211,7 +211,7 @@ class RoleSync(commands.GroupCog, group_name="sync", group_description="Discord 
             f"Syncing {interaction.guild.member_count} members, this takes a while. I'll post here when it's done.", ephemeral=True)
         changed, skipped, failed = await self.sync_all(interaction.guild)
         await interaction.followup.send(
-            f"Role sync done: **{changed}** changed, **{skipped}** not verified with Bloxlink"
+            f"Role sync done: **{changed}** changed, **{skipped}** not verified"
             + (f", **{failed}** failed (check the bot's role is above the synced roles)" if failed else "") + ".",
             ephemeral=True)
 

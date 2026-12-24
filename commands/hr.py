@@ -6,7 +6,7 @@ HR: promotions, infractions and staff profiles.
 /staff robloxsetrank <member> <rank>  Management: set someone's Roblox group rank on its own, and log it
 /staff profile [member]            staff: rank, roles, Roblox account, leave, promotions and infractions
 /staff roblox <member> <username>  Management: link someone's Roblox account by hand. Not needed for
-                                   anyone verified with Bloxlink, if BLOXLINK_API_KEY is set.
+                                   anyone who has used /verify.
 
 /infraction give <member> <type>   Management: warning, strike, demotion or termination, with a case
                                    number. The staff member gets a DM with an Appeal button.
@@ -287,17 +287,17 @@ async def post(client, channel_id: int, e: discord.Embed, content: str | None = 
 
 
 async def roblox_account(guild_id: int, member) -> dict | None:
-    """someone's Roblox account: one Management linked by hand wins, otherwise ask Bloxlink"""
+    """someone's Roblox account: one Management linked by hand wins, otherwise who they verified as"""
     linked = load()["roblox"].get(str(member.id))
     if linked:
         return {**linked, "source": "manual"}
     try:
-        found = await roblox.from_bloxlink(guild_id, member.id)
+        found = await roblox.linked_account(guild_id, member.id)
     except roblox.ERRORS as e:
         print(f"[hr] Bloxlink lookup failed for {member}: {e}")
         return None
     if found:
-        return {"id": found[0], "name": found[1], "source": "bloxlink"}
+        return {"id": found[0], "name": found[1], "source": "verified"}
     return None
 
 
@@ -345,7 +345,7 @@ class HR(commands.Cog):
         """the group role picked (or typed) for a rank option. Says what's wrong and returns None if it's no good.
         Call it after deferring: looking the ranks up can take Roblox a moment."""
         if not group.enabled:
-            await interaction.followup.send("Roblox ranking isn't set up. Add ROBLOX_GROUP_ID to .env.", ephemeral=True)
+            await interaction.followup.send("Roblox ranking isn't set up. Add ROBLOX_GROUP_ID to config.json.", ephemeral=True)
             return None
         try:
             roles = await group.roles()
@@ -366,7 +366,7 @@ class HR(commands.Cog):
         link = await roblox_account(interaction.guild_id, member)
         if not link:
             await interaction.followup.send(
-                f"I can't find {member.mention}'s Roblox account. They need to verify with Bloxlink, "
+                f"I can't find {member.mention}'s Roblox account. They need to use `/verify`, "
                 "or you can link it with `/staff roblox`.", ephemeral=True)
         return link
 
@@ -529,7 +529,7 @@ class HR(commands.Cog):
         e.add_field(name="In the server since", value=discord.utils.format_dt(member.joined_at, "D") if member.joined_at else "Unknown")
         link = await roblox_account(interaction.guild_id, member)
         if link:
-            where = " (Bloxlink)" if link.get("source") == "bloxlink" else ""
+            where = " (verified)" if link.get("source") == "verified" else ""
             e.add_field(name="Roblox", value=f"[{link['name']}](https://www.roblox.com/users/{link['id']}/profile){where}")
         else:
             e.add_field(name="Roblox", value="Not linked")

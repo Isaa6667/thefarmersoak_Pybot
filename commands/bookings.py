@@ -22,7 +22,7 @@ Commands
   /bookings free date time   staff: which tables are free at that time
   /bookings cancel code      staff, or the person who booked it on Discord
 
-.env
+Settings (ROBLOX_API_KEY goes in .env, the rest in config.json)
   ROBLOX_API_KEY          Open Cloud key (see README.md for the permissions it needs)
   ROBLOX_UNIVERSE_ID      10774935156
   BOOKINGS_CHANNEL_ID     channel where new / cancelled bookings are posted for staff
@@ -32,7 +32,6 @@ Commands
 
 import asyncio
 import json
-import os
 import re
 import secrets
 import traceback
@@ -51,12 +50,12 @@ import perms
 import style
 
 # ------------------------------------------------------------------ settings (keep in step with BookingConfig in the game)
-API_KEY = os.getenv("ROBLOX_API_KEY", "")
-UNIVERSE_ID = os.getenv("ROBLOX_UNIVERSE_ID", "10774935156")
-DATASTORE = os.getenv("BOOKINGS_DATASTORE", "FarmersOakBookings_v1")
+API_KEY = settings.text("ROBLOX_API_KEY")
+UNIVERSE_ID = settings.text("ROBLOX_UNIVERSE_ID", "10774935156")
+DATASTORE = settings.text("BOOKINGS_DATASTORE", "FarmersOakBookings_v1")
 TOPIC = "FarmersOakBookings"
 BOOKINGS_CHANNEL_ID = settings.number("BOOKINGS_CHANNEL_ID")
-PUBLIC_BOOKINGS = os.getenv("PUBLIC_BOOKINGS", "true").lower() == "true"
+PUBLIC_BOOKINGS = settings.text("PUBLIC_BOOKINGS", "true").lower() == "true"
 REMINDER_MINUTES = settings.number("BOOKING_REMINDER_MINUTES", 60)
 
 UK = ZoneInfo("Europe/London")

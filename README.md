@@ -1,7 +1,8 @@
 # The Farmers Oak bot
 
 The Discord bot for The Farmers Oak, a Roblox country pub. It handles table bookings
-(synced with the booking laptop in game), HR, moderation and staff documents.
+(synced with the booking laptop in game), HR, moderation, support tickets, server security, Roblox
+verification and staff documents, with a web dashboard for Landlords.
 
 Type `/cmds` in Discord for a menu of every command, sorted into sections.
 
@@ -14,68 +15,56 @@ pip install -r requirements.txt
 python bot.py
 ```
 
-The bot reads its settings from a `.env` file next to `bot.py` (see below). Never commit
-`.env`. It holds the bot token and the Roblox key.
+Secrets go in a `.env` file next to `bot.py`, and everything else in `config.json` (see below).
+Never commit `.env`. It holds the bot token and the Roblox key.
 
-In the Discord developer portal, turn on the **Server Members** intent for the bot,
-or it won't start.
+In the Discord developer portal, under **Bot**, turn on these intents:
 
-## Settings (`.env`)
+- **Server Members**, or the bot won't start.
+- **Message Content**, or link, invite and word filters don't work and ticket transcripts are blank.
 
-Copy `.env.example` to `.env` and fill it in. Every setting the bot uses is listed there.
+The bot needs these permissions: Manage Channels, Manage Roles, Manage Messages, Manage Nicknames, Kick Members,
+Ban Members, Timeout Members, View Audit Log and Mention Everyone. Put its role **above** every role it should
+be able to give or take away.
 
-```
-# Required
-DISCORD_TOKEN=your-bot-token
+## Settings
 
-# Your server. With this set, commands show up instantly there.
-# Leave it out and commands go global, which can take up to an hour to appear.
-GUILD_ID=123456789012345678
+**`.env` is for secrets only.** Copy `.env.example` to `.env` and fill it in:
 
-# Roles: who can do what (see "Roles" below)
-STAFF_ROLE_ID=123456789012345678
-MOD_ROLE_ID=123456789012345678
-MANAGEMENT_ROLE_ID=123456789012345678
+| Secret | What it's for |
+|---|---|
+| `DISCORD_TOKEN` | The bot token. Needed. |
+| `ROBLOX_API_KEY` | Bookings, group ranks, game bans, activity and loyalty |
+| `BLOXLINK_API_KEY` | Only for copying links over from Bloxlink |
+| `PORTAL_BOT_KEY` | Only if the website uses a different Roblox key |
 
-# Channels
-MOD_LOG_CHANNEL_ID=123456789012345678      # where moderation actions are logged
-BOOKINGS_CHANNEL_ID=123456789012345678     # staff channel for new and cancelled bookings
-SUGGESTIONS_CHANNEL_ID=123456789012345678  # where /suggest posts ideas
-LOA_CHANNEL_ID=123456789012345678          # where leave requests go for Management
-SHIFT_CHANNEL_ID=123456789012345678        # where shift announcements are posted
-RESERVATIONS_CHANNEL_ID=123456789012345678 # where guests book tables, linked in Scheduled Shift posts (0 = no link)
-HR_LOG_CHANNEL_ID=123456789012345678       # promotions, Roblox ranks, infractions and appeals
+**`config.json` is for everything else**: roles, channels, tickets, security and so on. Change it on the
+dashboard, or by hand and then restart.
 
-# Optional
-LOA_ROLE_ID=123456789012345678             # role given to staff while they're on leave
-PROMOTIONS_CHANNEL_ID=123456789012345678   # where promotions are announced
-ROBLOX_GROUP_ID=123456                     # your Roblox group, for ranking people in it
-BLOXLINK_API_KEY=                          # Bloxlink server API key, to find staff Roblox accounts
-DISABLED_MODULES=loyalty,activity          # parts of the bot to switch off (see below)
+- **Already have a full `.env`?** Just start the bot. It makes `config.json` with your old settings in it, and
+  from then on ignores everything in `.env` except the secrets, so you can delete the rest.
+- **Starting fresh?** Copy `config.example.json` to `config.json` and set `GUILD_ID` to your server's ID.
+  Without it, commands go global and can take up to an hour to appear.
 
-# Bookings (only needed if you use bookings, see below)
-ROBLOX_API_KEY=paste-the-key-here
-ROBLOX_UNIVERSE_ID=10774935156
-PUBLIC_BOOKINGS=true                       # false = only staff can book
-BOOKING_REMINDER_MINUTES=60                # reminder DM this long before, 0 turns it off
-```
+`config.json` isn't on GitHub, so updating the bot never overwrites your settings. If it has a typo the bot stops
+and says which line. Every setting is described in `schema.py`.
 
 `/system status` tells you if any of these are missing.
 
 ### Roles
 
-Every command checks the same three roles, set in `.env`. Each one can be a single role ID or a
-few separated by commas, like `MOD_ROLE_ID=111,222`. Higher ranks can do everything below them:
+Every command checks the same roles, set in `config.json` or on the dashboard. Each one can be several roles. Higher ranks can do everything below them:
 
 | Rank | Can use |
 |---|---|
-| Server admins | Everything (anyone with the Administrator permission) |
+| Landlords | Everything, and the dashboard (which only they and the server owner can open) |
+| Server admins | Everything except the dashboard (anyone with the Administrator permission) |
 | Management | Promotions, infractions, shift announcements, approving leave, reviewing suggestions, posting documents, plus everything below |
 | Moderators | Warnings, timeouts, kicks, bans, game bans and mod logs, plus everything below |
 | Staff | Booking lists and cancelling any booking, leave requests |
 
-The rules live in `perms.py`. A new command just adds `@perms.staff_only()`,
-`@perms.mod_only()` or `@perms.management_only()` above it.
+The rules live in `perms.py`. A new command just adds `@perms.staff_only()`, `@perms.mod_only()`,
+`@perms.management_only()` or `@perms.landlord_only()` above it.
 
 ### Switching parts of the bot off
 
@@ -83,7 +72,7 @@ List file names from `commands/` (without `.py`) in `DISABLED_MODULES` and resta
 Their commands disappear from Discord. Remove them from the list to bring them back.
 
 ```
-DISABLED_MODULES=loyalty,activity
+"DISABLED_MODULES": ["loyalty", "activity"]
 ```
 
 ## What's in it
@@ -102,13 +91,99 @@ so to add a feature you just drop a new file in there.
 | `portalsync.py` | Links HR with the staff portal on the website |
 | `gameban.py` | Banning people from the Roblox game |
 | `moderation.py` | Warnings, timeouts, kicks, bans, case numbers and mod logs |
+| `tickets.py` | Support tickets, with transcripts |
+| `security.py` | Spam, link and invite filters, raids, rogue staff accounts, channel locks |
+| `verify.py` | Linking Roblox accounts, in place of Bloxlink |
+| `dashboard.py` | The web dashboard for Landlords (its pages are in `web/`) |
 | `documents.py` | The embed with links to the staff handbook and pub documents |
 | `system.py` | `/system ping` and `/system status` |
 | `cmds.py` | The `/cmds` menu |
+
 Outside `commands/` there are a few small shared files: `perms.py` (who's staff, a moderator or
 Management), `jsonfile.py` (saving data safely), `dates.py` (reading dates, times and durations people type),
-`roblox.py` (talking to Roblox) and `style.py` (how embeds look: the colours, titles and footers every
+`roblox.py` (talking to Roblox), `links.py` (whose Roblox account is whose), `settings.py` and `schema.py` (settings) and `style.py` (how embeds look: the colours, titles and footers every
 part of the bot shares). New embeds should come from `style.embed(...)` so they match the rest.
+
+### Dashboard
+
+Type `/dashboard` in Discord to get a private sign-in link. Only Landlords and the server owner can. The link
+works once and lasts 5 minutes, and you stay signed in for 8 hours or until the bot restarts. Taking the Landlord
+role off someone locks them out straight away.
+
+The bot hosts it itself and prints the address in your host's console when it starts:
+
+```
+Dashboard: http://203.0.113.7:8080
+Sign in by typing /dashboard in Discord (Landlords only)
+```
+
+- **First time:** until a Landlord role is set, only the server owner can get in. Pick the role under **Roles**.
+- **Port:** it uses the port your host gives the bot (`SERVER_PORT`), or 8080. If it can't be reached, set
+  `DASHBOARD_PORT` in `config.json` to a port your host has opened for you.
+- **Address:** if the console shows the wrong one, set `DASHBOARD_URL`. The bot looks its IP up with ipify.org
+  when the host doesn't say.
+- Tickets, security, verification and role changes apply straight away. Other settings say they need a restart,
+  and there's a button for that on **Overview**.
+- Sign-ins and changes are posted in the moderation log.
+
+**Adding https.** The address is plain `http`, so someone on the same wifi could read what you do or take over
+your session. To fix that, put a domain in front of it, such as `dash.thefarmersoak.co.uk` through a Cloudflare
+Tunnel or your host's reverse proxy, and set `DASHBOARD_URL` to the `https://` address. Until then, stick to
+networks you trust.
+
+### Tickets
+
+1. Set the types, questions, who handles each and the transcript channel on the dashboard under **Ticket settings**.
+2. Run `/ticket panel` in the channel where people should open tickets, or post it from the dashboard.
+
+Opening one makes a private channel for the member and the staff who handle that type. Management and Landlords
+see every ticket. Closing it saves a transcript (with pictures), posts it in the log channel, DMs the member with a
+rating to fill in, and deletes the channel. If the transcript can't be saved, the ticket stays open.
+
+| Command | Who | What it does |
+|---|---|---|
+| `/ticket panel` | Management | Post the panel |
+| `/ticket new` | anyone | Open a ticket without the panel |
+| `/ticket close` | staff, or whoever opened it | Close it, with a reason |
+| `/ticket closerequest` | staff | Ask the member if it can be closed |
+| `/ticket claim` | staff | Say you're dealing with it. Again hands it back |
+| `/ticket add`, `/ticket remove` | staff | Let someone in, or take them out |
+| `/ticket transfer`, `/ticket rename`, `/ticket tag` | staff | Change its type, rename it, post a saved reply |
+| `/ticket list` | staff | Open tickets you handle |
+| `/ticket block`, `/ticket unblock` | moderators | Stop someone opening tickets |
+
+### Security
+
+**It starts in test mode, where it only reports what it would have done. Nothing is protected until you turn
+test mode off** on the dashboard under **Security**. Leave your old security bot in until then.
+
+| Watches for | What it does |
+|---|---|
+| Spam and mass mentions | Deletes the messages and times them out for 10 minutes, with a case number |
+| Invites to other servers, links, blocked words | Deletes the message. Links and words are off until you set them up |
+| Raids (8 joins in 15 seconds) | Kicks them and everyone who joins in the next 10 minutes |
+| New accounts | Kicks accounts younger than you choose. Off to start with |
+| Rogue staff (5 bans, kicks or deletions in 30 seconds) | Takes their roles off, or kicks it if it's a bot |
+| Bots added by anyone but a Landlord | Kicks the bot |
+
+Moderators and up skip the message filters. The server owner skips everything. The bot can only take roles off people
+**below its own role**, so keep it near the top. If another bot does a lot of banning or deleting, add its role to
+**Never act on**. It doesn't put deleted channels or roles back.
+
+Moderators also get `/security status`, `raidmode`, `lock`, `unlock` and `purge`.
+
+### Verification
+
+Members use `/verify` or the panel button, type their Roblox username, and put six words in their Roblox About to
+prove it's them. They then get the verified role, their Roblox name as a nickname, and any group rank roles
+(see Role sync). `/verify` again updates them. `/whois` looks someone up either way round.
+
+**Moving from Bloxlink:**
+
+1. Keep Bloxlink in the server and `BLOXLINK_API_KEY` in `.env`.
+2. Run `/verification import` to copy everyone's link. If Bloxlink stops answering partway, run it again later to carry on.
+3. Set the roles on the dashboard under **Verification**, and post the panel with `/verification panel`.
+4. Turn off Bloxlink's own panel, check a few people with `/whois`, then remove Bloxlink and its key.
 
 ### Suggestions
 
@@ -179,17 +254,15 @@ the person themselves.
 
 **Roblox group ranking:**
 
-1. Set `ROBLOX_GROUP_ID` in `.env`.
+1. Set `ROBLOX_GROUP_ID` in `config.json`.
 2. Give the Roblox API key `group:read` and `group:write`. Whoever owns the key has to outrank
    the roles the bot hands out.
-3. The bot finds each staff member's Roblox account through **Bloxlink**, if they've verified
-   with it in your server. Get a server API key from the Bloxlink dashboard and set
-   `BLOXLINK_API_KEY`. For anyone who isn't verified, link them by hand with
-   `/staff roblox <member> <username>`. A hand-made link wins over Bloxlink.
+3. The bot knows each staff member's Roblox account once they've used `/verify`. For anyone who hasn't,
+   link them by hand with `/staff roblox <member> <username>`. A hand-made link wins.
 4. When promoting, pick their new rank from the `roblox_rank` list, or set it on its own with
    `/staff robloxsetrank`.
 
-`/staff profile` shows their Roblox account too, marked "(Bloxlink)" when it came from there.
+`/staff profile` shows their Roblox account too, marked "(verified)" when they proved it themselves.
 
 ### Website staff portal
 
@@ -200,7 +273,7 @@ given in Discord go on the portal too. Moderation commands (`/mod warn`, `/mod k
 There's nothing to set up if the website and the bot use the same `ROBLOX_API_KEY`. If they don't, put the same
 long random key in `PORTAL_BOT_KEY` in Cloudflare Pages and in the bot's `.env`.
 
-The bot needs to know each person's Roblox account (Bloxlink or `/staff roblox`), and they need to be in the
+The bot needs to know each person's Roblox account (`/verify` or `/staff roblox`), and they need to be in the
 portal's staff directory. If the website is down, the bot keeps trying until it's back.
 
 ### Game bans
@@ -218,7 +291,7 @@ as banning someone from your experience in Creator Hub. The ban covers every pla
 ### `/system status`
 
 Staff can check the bot's latency, how long it's been up, which parts are running or switched off,
-and whether anything's missing in `.env`. It also spots role and channel IDs that don't exist in
+and whether anything's missing in your settings. It also spots role and channel IDs that don't exist in
 the server, which is the usual reason a feature quietly isn't working.
 
 ### Moderation
@@ -255,7 +328,7 @@ Every command is for staff and draws a chart. `period` can be today, 7, 30 or 90
 | `/activity inactive [days]` | Staff not in game for a while (7 days by default) |
 | `/activity sheet` | Management: the Google Sheet link, and update it now |
 
-For Discord members the bot finds their Roblox account through Bloxlink (or a link Management made in HR).
+For Discord members the bot finds their Roblox account from `/verify` (or a link Management made in HR).
 Every Monday at 09:00 the week's overview and ranks go to `ACTIVITY_CHANNEL_ID`, and with
 `ACTIVITY_LOG_CHANNEL_ID` set every join, leave and duty change is posted as it happens.
 
@@ -276,7 +349,7 @@ To set it up:
 2. Under IAM & Admin > Service Accounts, make a service account, then Keys > Add key > JSON. Save the file next to
    `bot.py` as `google-service-account.json` (it's in `.gitignore`; never share it).
 3. Make a Google Sheet and share it with the service account's email (in the JSON file, `client_email`) as an **Editor**.
-4. Put the sheet's ID (the long part of its link between `/d/` and `/edit`) in `.env` as `ACTIVITY_SHEET_ID` and restart.
+4. Put the sheet's ID (the long part of its link between `/d/` and `/edit`) in `config.json` as `ACTIVITY_SHEET_ID` (and the file's name as `GOOGLE_SERVICE_ACCOUNT_FILE`) and restart.
 
 Without the sheet or a log channel, the bot still tidies log entries older than 14 days out of Roblox.
 
@@ -342,7 +415,7 @@ It's one command: run `/loyalty` and pick an **action**. Some actions need the o
 
 | Action | Fill in | Who | What it does |
 |---|---|---|---|
-| My card | | anyone verified with Bloxlink | your card: points, tier, progress, visits, streak and what you can spend points on |
+| My card | | anyone who has used `/verify` | your card: points, tier, progress, visits, streak and what you can spend points on |
 | Leaderboard | | anyone | top 10 regulars by lifetime points |
 | Rewards | | anyone | the rewards, tiers and visit bonuses |
 | View a card | `username` | staff | someone's card |
@@ -354,11 +427,11 @@ Tiers (Bronze, Silver, Gold, Platinum) come from lifetime points: everything ear
 
 ## Role sync
 
-Discord roles that follow Roblox: the group rank, and optionally the loyalty tier. Set `ROLE_SYNC_GROUP` (and `ROLE_SYNC_LOYALTY`) in `.env`, see `.env.example`.
+Discord roles that follow Roblox: the group rank, and optionally the loyalty tier. Set `ROLE_SYNC_GROUP` (and `ROLE_SYNC_LOYALTY`) in `config.json` or on the dashboard, like `30:ROLE_ID, 70:ROLE_ID`.
 
 - Everyone is synced every `ROLE_SYNC_MINUTES` (60 by default), and new members 30 seconds after joining.
 - `/sync me` updates your own roles, `/sync member` someone else's (moderators), `/sync all` everyone now (Management).
-- Only the roles listed in those settings are ever added or removed. People the bot can't match to a Roblox account (not verified with Bloxlink, not linked with `/staff roblox`) are left alone.
+- Only the roles listed in those settings are ever added or removed. People the bot can't match to a Roblox account (not verified, not linked with `/staff roblox`) are left alone.
 - The bot's role must be above the synced roles in Server Settings > Roles.
 
 ## Files the bot saves
@@ -369,6 +442,10 @@ so they never end up on GitHub.
 
 | File | What's in it |
 |---|---|
+| `config.json` | Your settings |
+| `tickets_data.json`, `transcripts/` | Tickets, and what was said in them. Private: delete old ones when you don't need them |
+| `security_data.json` | What security did lately, and locked channels |
+| `links_data.json` | Which Roblox account each member verified |
 | `moderation_data.json` | Warnings and moderation cases |
 | `bookings_seen.json` | Which bookings have already been posted, so they aren't posted twice |
 | `suggestions_data.json` | Suggestions and who voted which way |

@@ -1,0 +1,152 @@
+{
+  "LANDLORD_ROLE_ID": [],
+  "MANAGEMENT_ROLE_ID": [
+    "1559298168447963188"
+  ],
+  "MOD_ROLE_ID": [
+    "1579980133257711816"
+  ],
+  "STAFF_ROLE_ID": [
+    "1559298132838191184"
+  ],
+  "MOD_LOG_CHANNEL_ID": "1559097878545305641",
+  "HR_LOG_CHANNEL_ID": "",
+  "BOOKINGS_CHANNEL_ID": "1581075195186118696",
+  "RESERVATIONS_CHANNEL_ID": "1581081799965286503",
+  "SUGGESTIONS_CHANNEL_ID": "",
+  "LOA_CHANNEL_ID": "",
+  "LOA_ROLE_ID": "",
+  "SHIFT_CHANNEL_ID": "",
+  "PROMOTIONS_CHANNEL_ID": "",
+  "PORTAL_LOG_CHANNEL_ID": "",
+  "ACTIVITY_CHANNEL_ID": "",
+  "ACTIVITY_LOG_CHANNEL_ID": "",
+  "LOYALTY_LOG_CHANNEL_ID": "",
+  "ROBLOX_UNIVERSE_ID": "10774935156",
+  "ROBLOX_GROUP_ID": "972666931",
+  "GAME_LINK": "https://www.roblox.com/games/122905746336727/The-Farmers-Oak",
+  "ROLE_SYNC_GROUP": "",
+  "ROLE_SYNC_LOYALTY": "",
+  "ROLE_SYNC_MINUTES": 60,
+  "PUBLIC_BOOKINGS": true,
+  "BOOKING_REMINDER_MINUTES": 60,
+  "PRESENCE_SECONDS": 30,
+  "PRESENCE_EXTRA": "",
+  "ACTIVITY_SHEET_ID": "",
+  "GOOGLE_SERVICE_ACCOUNT_FILE": "google-service-account.json",
+  "ACTIVITY_DEBUG": true,
+  "DISABLED_MODULES": [],
+  "PORTAL_URL": "https://thefarmersoak.co.uk",
+  "DASHBOARD_PORT": 0,
+  "DASHBOARD_URL": "",
+  "GUILD_ID": "",
+  "tickets": {
+    "types": [
+      {
+        "id": "support",
+        "name": "General support",
+        "emoji": "\ud83d\udcac",
+        "description": "Questions and help",
+        "category_id": "",
+        "staff_role_ids": [],
+        "welcome": "",
+        "questions": [
+          {
+            "label": "What do you need help with?",
+            "long": true,
+            "required": true
+          }
+        ]
+      },
+      {
+        "id": "report",
+        "name": "Report a player",
+        "emoji": "\ud83d\udea8",
+        "description": "Someone breaking the rules",
+        "category_id": "",
+        "staff_role_ids": [],
+        "welcome": "Please post any screenshots or clips you have.",
+        "questions": [
+          {
+            "label": "Who are you reporting?",
+            "long": false,
+            "required": true
+          },
+          {
+            "label": "What happened?",
+            "long": true,
+            "required": true
+          }
+        ]
+      },
+      {
+        "id": "appeal",
+        "name": "Appeal a ban",
+        "emoji": "\u2696\ufe0f",
+        "description": "Game or Discord bans",
+        "category_id": "",
+        "staff_role_ids": [],
+        "welcome": "",
+        "questions": [
+          {
+            "label": "Your Roblox username",
+            "long": false,
+            "required": true
+          },
+          {
+            "label": "Why should it be lifted?",
+            "long": true,
+            "required": true
+          }
+        ]
+      }
+    ],
+    "panel_title": "Need a hand?",
+    "panel_text": "Pick what it's about and we'll open a private channel for you.",
+    "panel_style": "buttons",
+    "log_channel_id": "",
+    "category_id": "",
+    "max_open": 1,
+    "ping_staff": true,
+    "members_can_close": true,
+    "ask_rating": true,
+    "autoclose_hours": 0,
+    "tags": {}
+  },
+  "security": {
+    "enabled": true,
+    "test_mode": true,
+    "log_channel_id": "",
+    "trusted_role_ids": [],
+    "ignored_channel_ids": [],
+    "timeout_minutes": 10,
+    "spam_messages": 7,
+    "spam_seconds": 5,
+    "max_mentions": 6,
+    "block_invites": true,
+    "block_links": false,
+    "allowed_domains": [
+      "roblox.com",
+      "thefarmersoak.co.uk",
+      "discord.com",
+      "tenor.com"
+    ],
+    "blocked_words": [],
+    "raid_joins": 8,
+    "raid_seconds": 15,
+    "raid_minutes": 10,
+    "min_account_days": 0,
+    "nuke_actions": 5,
+    "nuke_seconds": 30,
+    "nuke_trusted_role_ids": [],
+    "block_bots": true
+  },
+  "verify": {
+    "panel_title": "Verify your Roblox account",
+    "panel_text": "Link your Roblox account to get into the rest of the server.",
+    "verified_role_id": "",
+    "unverified_role_id": "",
+    "nickname": "{roblox}",
+    "log_channel_id": ""
+  }
+}

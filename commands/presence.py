@@ -5,13 +5,11 @@ the live player count from Roblox and the game link.
 Discord doesn't let bots have clickable links in their status (only Twitch/YouTube streams can),
 so the link is shown as text people can copy.
 
-.env (all optional):
+config.json (all optional):
     GAME_LINK=https://www.roblox.com/games/122905746336727/The-Farmers-Oak
     PRESENCE_SECONDS=30
     PRESENCE_EXTRA=Book a table with /book | Join our staff team!     (extra lines, split with |)
 """
-import os
-
 import discord
 from discord.ext import commands, tasks
 
@@ -19,7 +17,7 @@ import roblox
 import settings
 
 GAME_NAME = "The Farmers Oak"
-GAME_LINK = os.getenv("GAME_LINK", "https://www.roblox.com/games/122905746336727/The-Farmers-Oak")
+GAME_LINK = settings.text("GAME_LINK", "https://www.roblox.com/games/122905746336727/The-Farmers-Oak")
 EVERY = max(15, settings.number("PRESENCE_SECONDS", 30))
 EXTRA = [line.strip() for line in settings.text("PRESENCE_EXTRA").split("|") if line.strip()]
 

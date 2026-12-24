@@ -61,8 +61,8 @@ try:
 except ImportError:
     gspread = None
 
-STORE = os.getenv("ACTIVITY_DATASTORE", "FarmersOakActivity_v1")
-LOG_STORE = os.getenv("ACTIVITY_LOG_DATASTORE", "FarmersOakActivityLog_v1")
+STORE = settings.text("ACTIVITY_DATASTORE", "FarmersOakActivity_v1")
+LOG_STORE = settings.text("ACTIVITY_LOG_DATASTORE", "FarmersOakActivityLog_v1")
 REPORT_CHANNEL_ID = settings.number("ACTIVITY_CHANNEL_ID")
 LOG_CHANNEL_ID = settings.number("ACTIVITY_LOG_CHANNEL_ID")
 SHEET_ID = settings.text("ACTIVITY_SHEET_ID")
@@ -799,7 +799,7 @@ class Activity(commands.GroupCog, group_name="activity", group_description="Staf
             await interaction.followup.send(embed=embed)
 
     async def find(self, interaction: discord.Interaction, member: discord.Member | None, username: str | None) -> dict | None:
-        """the tracked record for a Discord member (through Bloxlink or a link Management made) or a Roblox name"""
+        """the tracked record for a Discord member (verified, or a link Management made) or a Roblox name"""
         records = await self.store.staff()
         if username:
             name = username.strip().lstrip("@").lower()
@@ -816,7 +816,7 @@ class Activity(commands.GroupCog, group_name="activity", group_description="Staf
         except ImportError:
             pass
         if account is None:
-            found = await roblox.from_bloxlink(interaction.guild_id, member.id)
+            found = await roblox.linked_account(interaction.guild_id, member.id)
             account = {"id": found[0]} if found else None
         if account is None:
             return None
@@ -837,7 +837,7 @@ class Activity(commands.GroupCog, group_name="activity", group_description="Staf
             who = roblox_user or (member or interaction.user).display_name
             await interaction.followup.send(
                 f"No activity for **{who}**. They need to have been on the Staff team in game (and rank 30+) since "
-                "tracking started, and for Discord members their Roblox account has to be linked with Bloxlink.")
+                "tracking started, and for Discord members their Roblox account has to be linked with /verify.")
             return
         s, a = person(rec, period), person(rec, "all")
         e = base_embed(f"{rec.get('name')} | {period_label(period)}",
@@ -1017,7 +1017,7 @@ class Activity(commands.GroupCog, group_name="activity", group_description="Staf
     async def sheet_cmd(self, interaction: discord.Interaction):
         if not self.sheet.enabled:
             await interaction.response.send_message(
-                "The Google Sheet isn't set up. Add GOOGLE_SERVICE_ACCOUNT_FILE and ACTIVITY_SHEET_ID to .env "
+                "The Google Sheet isn't set up. Add GOOGLE_SERVICE_ACCOUNT_FILE and ACTIVITY_SHEET_ID to config.json "
                 "(see the Activity section of the README).", ephemeral=True)
             return
         await interaction.response.defer(ephemeral=True)

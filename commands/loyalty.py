@@ -23,7 +23,6 @@ ROBLOX_API_KEY needs, for this universe:
     universe-messaging-service:publish
 """
 import json
-import os
 from urllib.parse import quote
 
 import discord
@@ -40,7 +39,7 @@ STORE = settings.text("LOYALTY_DATASTORE", "POS_Loyalty_v1")
 BOARD = settings.text("LOYALTY_LEADERBOARD_STORE", "POS_Loyalty_Lifetime_v1")
 LOG_CHANNEL_ID = settings.number("LOYALTY_LOG_CHANNEL_ID")
 MAX_CHANGE = 100_000
-GAME_LINK = os.getenv("GAME_LINK", "https://www.roblox.com/games/122905746336727/The-Farmers-Oak")
+GAME_LINK = settings.text("GAME_LINK", "https://www.roblox.com/games/122905746336727/The-Farmers-Oak")
 
 SECTION = "Loyalty"  # staff-facing only: what guests see has just the pub's name
 TIER_COLOURS = {"Bronze": 0xB0784A, "Silver": 0xBEC4CC, "Gold": 0xECBE3C, "Platinum": 0x96DCEB}
@@ -255,7 +254,7 @@ class Loyalty(commands.Cog):
         await interaction.response.defer(ephemeral=True, thinking=True)
         account = await roblox_account(interaction.guild_id, interaction.user)
         if not account:
-            await self.say(interaction, "I can't find your Roblox account. Verify with Bloxlink first, then try again.")
+            await self.say(interaction, "I can't find your Roblox account. Use `/verify` first, then try again.")
             return
         try:
             await self.say(interaction, embed=await card(account["id"], account["name"]))

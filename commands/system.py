@@ -1,16 +1,16 @@
 import math
-import os
 
 import discord
 from discord import app_commands
 from discord.ext import commands
 
 import perms
+import settings
 import style
 
-# what each part of the bot needs in .env. "bot" is always checked.
+# what each part of the bot needs in config.json or .env. "bot" is always checked.
 NEEDS = {
-    "bot": ["GUILD_ID", "STAFF_ROLE_ID", "MOD_ROLE_ID", "MANAGEMENT_ROLE_ID"],
+    "bot": ["GUILD_ID", "STAFF_ROLE_ID", "MOD_ROLE_ID", "MANAGEMENT_ROLE_ID", "LANDLORD_ROLE_ID"],
     "moderation": ["MOD_LOG_CHANNEL_ID"],
     "bookings": ["ROBLOX_API_KEY", "BOOKINGS_CHANNEL_ID"],
     "suggestions": ["SUGGESTIONS_CHANNEL_ID"],
@@ -26,10 +26,10 @@ NEEDS = {
 
 def check_setting(name: str, guild: discord.Guild | None) -> str | None:
     """None if the setting looks right, otherwise what's wrong with it"""
-    raw = os.getenv(name, "").strip()
+    raw = settings.text(name)
     if not raw:
         return "not set"
-    if guild is None or not name.endswith("_ID") or name in ("GUILD_ID", "ROBLOX_UNIVERSE_ID"):
+    if guild is None or not name.endswith("_ID") or name in ("GUILD_ID", "ROBLOX_UNIVERSE_ID", "ROBLOX_GROUP_ID"):
         return None
     ids = [int(part) for part in raw.replace(" ", "").split(",") if part.isdigit()]
     if not ids:
@@ -76,6 +76,11 @@ class System(commands.GroupCog, group_name="system", group_description="Check on
                 issue = check_setting(name, interaction.guild)
                 if issue:
                     problems.append(f"`{name}` {issue}")
+        for module in on:
+            # a part of the bot can add its own warnings by having a problems(bot) function
+            check = getattr(self.bot.extensions.get(f"commands.{module}"), "problems", None)
+            if check:
+                problems += check(self.bot)
         e.add_field(
             name="Settings",
             value="\n".join(dict.fromkeys(problems))[:1024] if problems else "Everything's set up.",

@@ -12,7 +12,6 @@ end and cancel also update that post, and cancel mentions the people who said th
 Saved in shifts_data.json.
 """
 import asyncio
-import os
 from datetime import datetime, timedelta
 
 import discord
@@ -27,8 +26,8 @@ import style
 
 CHANNEL_ID = settings.number("SHIFT_CHANNEL_ID")
 # where guests book a table, linked in Scheduled Shift posts. Set it to 0 to leave the line out.
-RESERVATIONS_CHANNEL_ID = settings.number("RESERVATIONS_CHANNEL_ID", 1581081799965286503)
-GAME_LINK = os.getenv("GAME_LINK", "https://www.roblox.com/games/122905746336727/The-Farmers-Oak")
+RESERVATIONS_CHANNEL_ID = settings.number("RESERVATIONS_CHANNEL_ID")
+GAME_LINK = settings.text("GAME_LINK", "https://www.roblox.com/games/122905746336727/The-Farmers-Oak")
 DATA_FILE = "shifts_data.json"
 
 STATUS = {
