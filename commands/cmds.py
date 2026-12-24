@@ -11,6 +11,8 @@ CATEGORIES = {
     "staff": ("Staff", "Shift announcements, leave of absence, staff documents and activity from the game."),
     "hr": ("HR", "Promotions, Roblox ranks, infractions and staff profiles."),
     "moderation": ("Moderation", "Warnings, timeouts, kicks, bans, game bans and case logs."),
+    "tickets": ("Tickets", "Opening and looking after support tickets."),
+    "security": ("Security", "Raids, channel locks, purging and Roblox verification."),
     "general": ("General", "Suggestions, bot status and this list."),
 }
 
@@ -32,6 +34,12 @@ BY_NAME = {
     "suggestion": "general",
     "system": "general",
     "cmds": "general",
+    "ticket": "tickets",
+    "security": "security",
+    "verification": "security",
+    "whois": "security",
+    "verify": "general",
+    "dashboard": "general",
 }
 BY_COG = {
     "Moderation": "moderation",

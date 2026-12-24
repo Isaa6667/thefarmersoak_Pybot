@@ -1,25 +1,51 @@
+import json
 import os
+import sys
 import traceback
+import urllib.request
 
 import discord
 from discord import app_commands
 from discord.ext import commands
-from dotenv import load_dotenv
+
 import settings
 
-load_dotenv()
-
-TOKEN = os.getenv("DISCORD_TOKEN")
+TOKEN = settings.text("DISCORD_TOKEN")
 GUILD_ID = settings.number("GUILD_ID")
+
+
+
+def can_read_messages() -> bool:
+    """whether Message Content is switched on for the bot in the Discord developer portal.
+    Asking for it when it's off stops the bot starting at all, so check first."""
+    request = urllib.request.Request("https://discord.com/api/v10/applications/@me", headers={
+        "Authorization": f"Bot {TOKEN}", "User-Agent": "DiscordBot (https://github.com/Rapptz/discord.py, 2)"})
+    try:
+        with urllib.request.urlopen(request, timeout=15) as r:
+            flags = int(json.load(r).get("flags") or 0)
+    except (OSError, ValueError) as e:
+        print(f"Couldn't check the bot's intents with Discord ({e}).")
+        return False
+    return bool(flags & (1 << 18 | 1 << 19))  # on for verified bots | on for smaller ones
+
+
+if not TOKEN:
+    raise SystemExit("DISCORD_TOKEN is missing. Add it to your .env file.")
 
 intents = discord.Intents.default()
 intents.members = True
+intents.message_content = can_read_messages()
+if not intents.message_content:
+    print("!! MESSAGE CONTENT INTENT is off, so link, invite and word filters can't work and ticket transcripts "
+          "will be blank. Turn it on at discord.com/developers > your bot > Bot, then restart.")
 
-# parts of the bot switched off in .env, e.g. DISABLED_MODULES=loyalty,activity
-DISABLED = {name.strip().removesuffix(".py") for name in os.getenv("DISABLED_MODULES", "").split(",") if name.strip()}
+# parts of the bot switched off in config.json, e.g. "DISABLED_MODULES": ["loyalty", "activity"]
+DISABLED = {name.strip().removesuffix(".py") for name in settings.text("DISABLED_MODULES").split(",") if name.strip()}
 
 
 class StaffBot(commands.Bot):
+    restart = False  # the dashboard sets this before closing the bot
+
     async def setup_hook(self):
         self.started = discord.utils.utcnow()
         self.modules_on, self.modules_off = [], []
@@ -76,7 +102,8 @@ async def on_command_error(interaction: discord.Interaction, error: app_commands
     except discord.HTTPException:
         pass
 
-if not TOKEN:
-    raise RuntimeError("DISCORD_TOKEN is missing. Add it to your .env file.")
-
 bot.run(TOKEN)
+
+if bot.restart:
+    print("Restarting...", flush=True)
+    os.execve(sys.executable, [sys.executable, *sys.orig_argv[1:]], settings.START_ENV)

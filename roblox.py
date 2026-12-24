@@ -5,16 +5,17 @@ The key needs these permissions in Creator Hub > Open Cloud > API Keys, dependin
   group ranking   group:read, group:write
   game bans       universe.user-restriction:read, universe.user-restriction:write
 
-Bloxlink lookups use BLOXLINK_API_KEY, a server API key from the Bloxlink dashboard.
+Members link their account with /verify (see links.py). If BLOXLINK_API_KEY is set, anyone who hasn't yet is
+looked up on Bloxlink instead, which stops working once Bloxlink leaves the server.
 """
 import asyncio
-import os
 
 import aiohttp
 
+import links
 import settings
 
-API_KEY = os.getenv("ROBLOX_API_KEY", "")
+API_KEY = settings.text("ROBLOX_API_KEY")
 UNIVERSE_ID = settings.text("ROBLOX_UNIVERSE_ID", "10774935156")
 
 
@@ -68,7 +69,7 @@ async def username(user_id: int) -> str:
     return (data or {}).get("name") or str(user_id)
 
 
-BLOXLINK_KEY = os.getenv("BLOXLINK_API_KEY", "")
+BLOXLINK_KEY = settings.text("BLOXLINK_API_KEY")
 
 
 async def from_bloxlink(guild_id: int, discord_id: int) -> tuple[int, str] | None:
@@ -90,6 +91,16 @@ async def from_bloxlink(guild_id: int, discord_id: int) -> tuple[int, str] | Non
             return None
     roblox_id = int(data["robloxID"])
     return roblox_id, await username(roblox_id)
+
+
+async def linked_account(guild_id: int, discord_id: int) -> tuple[int, str] | None:
+    """someone's Roblox account: who they verified as here, or on Bloxlink while that's still connected"""
+    return links.find(discord_id) or await from_bloxlink(guild_id, discord_id)
+
+
+async def profile(user_id: int) -> dict:
+    """a Roblox user's public profile: name, displayName and description (their About)"""
+    return await request("GET", f"https://users.roblox.com/v1/users/{user_id}", keyed=False, missing_ok=True) or {}
 
 
 async def close():
