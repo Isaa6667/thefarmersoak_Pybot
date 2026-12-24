@@ -5,6 +5,7 @@ Support tickets: private channels between a member and staff.
 /ticket new                   anyone: open a ticket without the panel
 /ticket close                 staff (or whoever opened it): close this ticket
 /ticket closerequest          staff: ask the member if it can be closed
+/ticket status                Management: set the panel to open (green), busy (amber) or closed (red)
 /ticket claim                 staff: say you're dealing with it, or hand it back
 /ticket add, remove           staff: let someone else in, or take them out
 /ticket rename, transfer, tag staff: rename the channel, change its type, post a saved reply
@@ -15,7 +16,7 @@ Closing saves a transcript in transcripts/, posts it in the ticket log and delet
 transcript can't be saved the channel stays, so nothing is lost.
 
 Ticket types, questions, who handles each and everything else are in config.json under "tickets", or on
-the dashboard. Changes apply straight away; post the panel again to update its buttons.
+the dashboard. Changes apply straight away, and panels already posted update themselves.
 """
 import asyncio
 import html
@@ -37,6 +38,11 @@ import style
 DATA_FILE = "tickets_data.json"
 TRANSCRIPTS = Path("transcripts")
 SECTION = "Tickets"
+STATUSES = {
+    "open": ("\U0001F7E2 **Open**", "We're answering tickets as normal."),
+    "busy": ("\U0001F7E0 **Busy**", "You can open a ticket, but replies may take longer than usual."),
+    "closed": ("\U0001F534 **Closed**", "We're not taking new tickets right now. Please check back later."),
+}
 IMAGES = {".png", ".jpg", ".jpeg", ".gif", ".webp"}
 IMAGE_LIMIT, TICKET_LIMIT = 8_000_000, 25_000_000  # bytes kept per picture, and per ticket
 WARNING = 24 * 3600  # how long people get after the "still there?" message, or half the wait if that's shorter
@@ -49,7 +55,7 @@ class TicketError(Exception):
 
 
 def load() -> dict:
-    return jsonfile.load(DATA_FILE, {"next": 1, "items": {}, "blocked": []})
+    return jsonfile.load(DATA_FILE, {"next": 1, "items": {}, "blocked": [], "panels": []})
 
 
 def save(data: dict):
@@ -170,6 +176,8 @@ def check_can_open(member: discord.Member, type_id: str, data: dict) -> dict:
     t = get_type(type_id)
     if t is None:
         raise TicketError("That kind of ticket isn't available any more.")
+    if settings.get("tickets")["status"] == "closed":
+        raise TicketError("Tickets are closed at the moment. Please check back later.")
     if member.id in data["blocked"]:
         raise TicketError("You can't open tickets at the moment.")
     mine = [i for i in data["items"].values() if i["opener_id"] == member.id and i["status"] != "closed"
@@ -368,7 +376,7 @@ async def claim(interaction: discord.Interaction, num: str):
 class OpenButton(discord.ui.DynamicItem[discord.ui.Button], template=r"ticket:open:(?P<type>[a-z0-9-]+)"):
     def __init__(self, type_id: str, t: dict | None = None):
         t = t or {}
-        super().__init__(discord.ui.Button(label=t.get("name", "Open")[:80], emoji=t.get("emoji") or None,
+        super().__init__(discord.ui.Button(label=t.get("name", "Open")[:80],
                                            style=discord.ButtonStyle.secondary, custom_id=f"ticket:open:{type_id}"))
         self.type_id = type_id
 
@@ -380,9 +388,33 @@ class OpenButton(discord.ui.DynamicItem[discord.ui.Button], template=r"ticket:op
         await begin(interaction, self.type_id)
 
 
+class StartButton(discord.ui.DynamicItem[discord.ui.Button], template=r"ticket:start"):
+    """the one Open Ticket button. Asks what it's about first, if there's more than one type."""
+
+    def __init__(self, disabled: bool = False):
+        super().__init__(discord.ui.Button(label="Open Ticket", style=discord.ButtonStyle.success,
+                                           custom_id="ticket:start", disabled=disabled))
+
+    @classmethod
+    async def from_custom_id(cls, interaction, item, match):
+        return cls()
+
+    async def callback(self, interaction: discord.Interaction):
+        types = settings.get("tickets")["types"]
+        if len(types) == 1:
+            return await begin(interaction, types[0]["id"])
+        try:
+            check_can_open(interaction.user, types[0]["id"], load())
+        except TicketError as e:
+            return await answer(interaction, str(e))
+        view = discord.ui.View(timeout=None)
+        view.add_item(TypePicker(types))
+        await interaction.response.send_message("What's your ticket about?", view=view, ephemeral=True)
+
+
 class TypePicker(discord.ui.DynamicItem[discord.ui.Select], template=r"ticket:pick"):
     def __init__(self, types: list[dict] | None = None):
-        options = [discord.SelectOption(label=t["name"], value=t["id"], emoji=t["emoji"] or None,
+        options = [discord.SelectOption(label=t["name"], value=t["id"],
                                         description=t["description"] or None) for t in types or []]
         super().__init__(discord.ui.Select(placeholder="What's it about?", custom_id="ticket:pick",
                                            options=options or [discord.SelectOption(label="-", value="-")]))
@@ -393,6 +425,8 @@ class TypePicker(discord.ui.DynamicItem[discord.ui.Select], template=r"ticket:pi
 
     async def callback(self, interaction: discord.Interaction):
         await begin(interaction, (interaction.data.get("values") or [""])[0])
+        if interaction.message.flags.ephemeral:
+            return  # the private list from Open Ticket, not a panel
         try:
             await interaction.message.edit(view=panel_view())  # clears their pick, so it can be picked again
         except (discord.HTTPException, ValueError):
@@ -465,19 +499,72 @@ def ticket_view(num: int) -> discord.ui.View:
 
 def panel_view() -> discord.ui.View:
     config, view = settings.get("tickets"), discord.ui.View(timeout=None)
-    if config["panel_style"] == "dropdown":
-        view.add_item(TypePicker(config["types"]))
+    closed = config["status"] == "closed"
+    if config["panel_layout"] == "single":
+        view.add_item(StartButton(closed))
+    elif config["panel_layout"] == "dropdown":
+        picker = TypePicker(config["types"])
+        picker.item.disabled = closed
+        view.add_item(picker)
     else:
         for t in config["types"]:
-            view.add_item(OpenButton(t["id"], t))
+            button = OpenButton(t["id"], t)
+            button.item.disabled = closed
+            view.add_item(button)
     return view
 
 
-async def post_panel(channel: discord.abc.Messageable):
+def panel_message() -> tuple[discord.Embed, list[discord.File]]:
     config = settings.get("tickets")
-    lines = [f"**{t['name']}**\n{t['description']}" for t in config["types"] if t["description"]]
-    text = "\n\n".join(filter(None, [config["panel_text"], *lines]))
-    await channel.send(embed=style.embed(config["panel_title"][:250] or None, text[:4000] or None), view=panel_view())
+    look, about = STATUSES[config["status"]]
+    e = style.embed(config["panel_title"][:250] or None, config["panel_text"][:3500] or None)
+    e.add_field(name="Ticket status", value=f"{look}\n{about}", inline=False)
+    picture, files = config["panel_image"], []
+    if picture.startswith("https://"):
+        e.set_image(url=picture)
+    elif picture:
+        folder = Path("web").resolve()
+        file = Path(picture).resolve()
+        # only pictures from the web folder, so this can't be used to post the bot's private files
+        if file.is_relative_to(folder) and file.suffix.lower() in IMAGES and file.is_file():
+            files.append(discord.File(file, f"panel{file.suffix.lower()}"))
+            e.set_image(url=f"attachment://panel{file.suffix.lower()}")
+        else:
+            print(f"[tickets] the panel picture '{picture}' isn't a picture in the web folder, so it's left out")
+    return e, files
+
+
+async def post_panel(channel: discord.abc.Messageable):
+    e, files = panel_message()
+    message = await channel.send(embed=e, files=files, view=panel_view())
+    async with lock:
+        data = load()
+        data["panels"].append({"channel_id": channel.id, "message_id": message.id})
+        save(data)
+
+
+async def refresh_panels(client) -> int:
+    """update every panel already posted. Returns how many there are."""
+    updated, gone = 0, []
+    for p in load()["panels"]:
+        channel = client.get_channel(p["channel_id"])
+        if channel is None:
+            gone.append(p)
+            continue
+        e, files = panel_message()
+        try:
+            await channel.get_partial_message(p["message_id"]).edit(embed=e, attachments=files, view=panel_view())
+            updated += 1
+        except discord.NotFound:
+            gone.append(p)  # someone deleted it
+        except discord.HTTPException as err:
+            print(f"[tickets] couldn't update the panel in {channel}: {err}")
+    if gone:
+        async with lock:
+            data = load()
+            data["panels"] = [p for p in data["panels"] if p not in gone]
+            save(data)
+    return updated
 
 
 def problems(bot) -> list[str]:
@@ -502,7 +589,7 @@ async def tag_choices(interaction: discord.Interaction, current: str) -> list[ap
 
 @app_commands.guild_only()
 class Tickets(commands.GroupCog, group_name="ticket", group_description="Support tickets"):
-    ITEMS = (OpenButton, TypePicker, TicketButton, RateButton)
+    ITEMS = (StartButton, OpenButton, TypePicker, TicketButton, RateButton)
 
     def __init__(self, bot: commands.Bot):
         self.bot = bot
@@ -605,8 +692,27 @@ class Tickets(commands.GroupCog, group_name="ticket", group_description="Support
         try:
             await post_panel(channel)
         except discord.HTTPException as e:
-            return await answer(interaction, f"I couldn't post there. Check my permissions and the emojis on your ticket types. ({e.text or e})")
+            return await answer(interaction, f"I couldn't post there. Check my permissions there. ({e.text or e})")
         await answer(interaction, f"Posted in {channel.mention}.")
+
+    @app_commands.command(name="status", description="Show on the panel whether tickets are open, busy or closed")
+    @app_commands.describe(status="Closed stops new tickets. Ones already open carry on")
+    @app_commands.choices(status=[
+        app_commands.Choice(name="Green: open", value="open"),
+        app_commands.Choice(name="Amber: busy, replies may be slow", value="busy"),
+        app_commands.Choice(name="Red: closed", value="closed"),
+    ])
+    @perms.management_only()
+    async def status(self, interaction: discord.Interaction, status: app_commands.Choice[str]):
+        await interaction.response.defer(ephemeral=True)
+        settings.update("tickets", {"status": status.value})
+        updated = await refresh_panels(self.bot)
+        look, about = STATUSES[status.value]
+        await answer(interaction, f"Ticket status: {look}. " + (
+            "The panel has been updated." if updated else "There's no panel to update yet. Post one with `/ticket panel`."))
+        e = style.embed("Ticket status changed", f"{look}\n{about}", section=SECTION, log=True)
+        e.add_field(name="By", value=interaction.user.mention)
+        await log(self.bot, e)
 
     @app_commands.command(name="new", description="Open a ticket")
     @app_commands.describe(about="What it's about")

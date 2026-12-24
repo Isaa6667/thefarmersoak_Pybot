@@ -35,7 +35,7 @@ be able to give or take away.
 |---|---|
 | `DISCORD_TOKEN` | The bot token. Needed. |
 | `ROBLOX_API_KEY` | Bookings, group ranks, game bans, activity and loyalty |
-| `BLOXLINK_API_KEY` | Only for copying links over from Bloxlink |
+| `BLOXLINK_API_KEY` | Verifying people through Bloxlink |
 | `PORTAL_BOT_KEY` | Only if the website uses a different Roblox key |
 
 **`config.json` is for everything else**: roles, channels, tickets, security and so on. Change it on the
@@ -93,7 +93,7 @@ so to add a feature you just drop a new file in there.
 | `moderation.py` | Warnings, timeouts, kicks, bans, case numbers and mod logs |
 | `tickets.py` | Support tickets, with transcripts |
 | `security.py` | Spam, link and invite filters, raids, rogue staff accounts, channel locks |
-| `verify.py` | Linking Roblox accounts, in place of Bloxlink |
+| `verify.py` | Linking Roblox accounts, through Bloxlink or without it |
 | `dashboard.py` | The web dashboard for Landlords (its pages are in `web/`) |
 | `documents.py` | The embed with links to the staff handbook and pub documents |
 | `system.py` | `/system ping` and `/system status` |
@@ -142,7 +142,8 @@ rating to fill in, and deletes the channel. If the transcript can't be saved, th
 
 | Command | Who | What it does |
 |---|---|---|
-| `/ticket panel` | Management | Post the panel |
+| `/ticket panel` | Management | Post the panel. You only need to once: it updates itself when settings change |
+| `/ticket status` | Management | Show green (open), amber (busy) or red (closed) on the panel. Red stops new tickets |
 | `/ticket new` | anyone | Open a ticket without the panel |
 | `/ticket close` | staff, or whoever opened it | Close it, with a reason |
 | `/ticket closerequest` | staff | Ask the member if it can be closed |
@@ -174,16 +175,17 @@ Moderators also get `/security status`, `raidmode`, `lock`, `unlock` and `purge`
 
 ### Verification
 
-Members use `/verify` or the panel button, type their Roblox username, and put six words in their Roblox About to
-prove it's them. They then get the verified role, their Roblox name as a nickname, and any group rank roles
-(see Role sync). `/verify` again updates them. `/whois` looks someone up either way round.
+Members press **Verify** on the panel or use `/verify`. They get the verified role, their Roblox name as a nickname, and
+any group rank roles (see Role sync). Doing it again updates them. `/whois` looks someone up either way round.
 
-**Moving from Bloxlink:**
+**How people verify** on the dashboard picks one of two ways:
 
-1. Keep Bloxlink in the server and `BLOXLINK_API_KEY` in `.env`.
-2. Run `/verification import` to copy everyone's link. If Bloxlink stops answering partway, run it again later to carry on.
-3. Set the roles on the dashboard under **Verification**, and post the panel with `/verification panel`.
-4. Turn off Bloxlink's own panel, check a few people with `/whois`, then remove Bloxlink and its key.
+- **Through Bloxlink** (the default): the bot asks Bloxlink who they are. Keep Bloxlink in the server and
+  `BLOXLINK_API_KEY` in `.env`. Anyone new to Bloxlink is sent to its website first.
+- **Words in their Roblox About:** no Bloxlink needed. They prove it's them by adding six words to their About.
+
+To stop using Bloxlink later: run `/verification import` to copy everyone's link while it's still in the server, switch to
+the second way, then remove Bloxlink and its key.
 
 ### Suggestions
 

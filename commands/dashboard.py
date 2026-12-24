@@ -310,6 +310,8 @@ class Dashboard(commands.Cog):
             return fail(500, f"config.json couldn't be saved: {e}")
         if changed:
             await self.log(member, f"Settings changed | {schema.BY_KEY[section].title}", ", ".join(changed)[:2000])
+            if section == "tickets" and "tickets" in self.bot.modules_on:
+                await self.bot.extensions["commands.tickets"].refresh_panels(self.bot)
         return web.json_response({"changed": changed, "values": settings.get(section)})
 
     async def action(self, request: web.Request) -> web.Response:

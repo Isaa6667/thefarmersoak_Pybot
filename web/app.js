@@ -112,7 +112,6 @@ function questionRow(q, remove) {
 function typeCard(t, remove) {
   const parts = {
     name: labelled("Name", textInput(t.name, { maxLength: 60 })),
-    emoji: labelled("Emoji", textInput(t.emoji, { maxLength: 60 }), "Paste one, or <:name:id> for a server emoji."),
     description: labelled("Description", textInput(t.description, { maxLength: 100 })),
     staff_role_ids: labelled("Who handles it", several(state.roles, t.staff_role_ids, "@"), "Nobody picked means Moderators."),
     category_id: labelled("Category", dropdown(channels(true), t.category_id, "Same as the others")),
@@ -148,7 +147,7 @@ function control(f, value) {
     case "channels": return several(channels(false), value, "#");
     case "category": return dropdown(channels(true), value, "None");
     case "modules": return several(state.modules.map((m) => ({ id: m, name: m })), value);
-    case "types": return repeat(value, typeCard, "Add a ticket type", () => ({ name: "", emoji: "", description: "", category_id: "", staff_role_ids: [], welcome: "", questions: [] }));
+    case "types": return repeat(value, typeCard, "Add a ticket type", () => ({ name: "", description: "", category_id: "", staff_role_ids: [], welcome: "", questions: [] }));
     case "tags": { const [n, get] = repeat(Object.entries(value), tagCard, "Add a reply", () => ["", ""]); return [n, () => Object.fromEntries(get())]; }
     default: return textInput(value);
   }
@@ -213,7 +212,7 @@ function panelPoster(action) {
     el("div", { className: "row" }, select, button("Post", () => {
       if (dirty) throw new Error("Save your changes first.");
       return act(action, { channel: get() });
-    }, "quiet")), el("p", { className: "help" }, "Post it again after changing the panel, and delete the old one."));
+    }, "quiet")), el("p", { className: "help" }, action === "ticket_panel" ? "You only need to do this once. Panels already posted update when you save." : "Post it again after changing the panel, and delete the old one."));
 }
 
 function settingsPage(section) {

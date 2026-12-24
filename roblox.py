@@ -5,8 +5,8 @@ The key needs these permissions in Creator Hub > Open Cloud > API Keys, dependin
   group ranking   group:read, group:write
   game bans       universe.user-restriction:read, universe.user-restriction:write
 
-Members link their account with /verify (see links.py). If BLOXLINK_API_KEY is set, anyone who hasn't yet is
-looked up on Bloxlink instead, which stops working once Bloxlink leaves the server.
+Members link their account with /verify (see links.py), through Bloxlink or on their own. Bloxlink needs
+BLOXLINK_API_KEY and stops answering if it leaves the server.
 """
 import asyncio
 
@@ -94,8 +94,20 @@ async def from_bloxlink(guild_id: int, discord_id: int) -> tuple[int, str] | Non
 
 
 async def linked_account(guild_id: int, discord_id: int) -> tuple[int, str] | None:
-    """someone's Roblox account: who they verified as here, or on Bloxlink while that's still connected"""
-    return links.find(discord_id) or await from_bloxlink(guild_id, discord_id)
+    """someone's Roblox account. Bloxlink's answer wins when it's how people verify, otherwise who they verified as here."""
+    saved = links.find(discord_id)
+    if saved and not using_bloxlink():
+        return saved
+    try:
+        return await from_bloxlink(guild_id, discord_id) or saved
+    except ERRORS:
+        if saved:
+            return saved  # Bloxlink is down or busy
+        raise
+
+
+def using_bloxlink() -> bool:
+    return bool(BLOXLINK_KEY) and settings.get("verify")["method"] == "bloxlink"
 
 
 async def profile(user_id: int) -> dict:

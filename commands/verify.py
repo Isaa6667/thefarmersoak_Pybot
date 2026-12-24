@@ -1,5 +1,5 @@
 """
-Linking Discord members to their Roblox account, so the server doesn't need Bloxlink.
+Linking Discord members to their Roblox account, through Bloxlink or without it ("method" in the settings).
 
 /verify                  anyone: link your Roblox account, or update your roles and nickname
 /whois                   staff: who a member is on Roblox, or who a Roblox user is on Discord
@@ -7,7 +7,7 @@ Linking Discord members to their Roblox account, so the server doesn't need Blox
 /verification import     Management: copy everyone's link over from Bloxlink (do this before removing it)
 /verification unlink     Management: remove someone's link
 
-To prove an account is theirs, people put a few words we give them in their Roblox About. Those words
+With Bloxlink, /verify looks up who they verified as there. Without it, to prove an account is theirs people put a few words we give them in their Roblox About. Those words
 only work for that person and that account, and run out after 15 minutes.
 
 Settings are in config.json under "verify", or on the dashboard. Roles for group ranks are in rolesync.py.
@@ -185,8 +185,37 @@ class AlreadyView(discord.ui.View):
         await interaction.response.send_modal(UsernameForm())
 
 
+async def through_bloxlink(interaction: discord.Interaction):
+    await interaction.response.defer(ephemeral=True, thinking=True)
+    member = interaction.user
+    try:
+        found = await roblox.from_bloxlink(interaction.guild_id, member.id)
+    except roblox.ERRORS as e:
+        print(f"[verify] Bloxlink lookup for {member}: {e}")
+        return await interaction.followup.send("Bloxlink isn't answering right now. Try again in a minute.", ephemeral=True)
+    if not found:
+        return await interaction.followup.send(
+            "You haven't verified with Bloxlink yet. Sign in at <https://blox.link> and add your Roblox account, "
+            "then come back and press **Verify** again.", ephemeral=True)
+    before = links.find(member.id)
+    # Bloxlink lets two Discord accounts share a Roblox one, so leave the other person's link alone
+    if before != found and links.owner(found[0]) in (None, member.id):
+        links.save(member.id, *found, "bloxlink")
+    problems = await update_member(interaction.client, member, *found)
+    await interaction.followup.send("\n".join([
+        f"You're verified as **{found[1]}**, and your roles are up to date.", *problems,
+        "Wrong account? Change it on Bloxlink, then press **Verify** again."]), ephemeral=True)
+    if before != found:
+        e = style.embed(f"Verified | {found[1]}", colour=style.SUCCESS, section=SECTION, log=True)
+        e.add_field(name="Member", value=f"{member.mention} (`{member.id}`)")
+        e.add_field(name="Roblox", value=f"[{found[1]}](https://www.roblox.com/users/{found[0]}/profile)")
+        await log(interaction.client, e)
+
+
 async def begin(interaction: discord.Interaction):
     """what /verify and the panel button both do"""
+    if roblox.using_bloxlink():
+        return await through_bloxlink(interaction)
     link = links.find(interaction.user.id)
     if not link:
         return await interaction.response.send_modal(UsernameForm())
@@ -229,8 +258,12 @@ class Verify(commands.Cog):
     async def on_member_join(self, member: discord.Member):
         if member.bot:
             return
-        link = links.find(member.id)
-        if link:  # they've been here before
+        try:
+            link = await roblox.linked_account(member.guild.id, member.id)
+        except roblox.ERRORS as e:
+            print(f"[verify] couldn't look up {member} on joining: {e}")
+            link = None
+        if link:  # already verified
             await update_member(self.bot, member, *link)
             return
         role = member.guild.get_role(int(settings.get("verify")["unverified_role_id"] or 0))
