@@ -885,8 +885,8 @@ class Tags(commands.Cog):
         if not text:
             return await answer(interaction, "There is no saved reply with that name. Please select one from the list.")
         text = text.replace("{user}", f"<@{t['opener_id']}>").replace("{staff}", interaction.user.display_name)
-        await interaction.response.send_message(text[:2000], allowed_mentions=discord.AllowedMentions(
-            everyone=False, roles=False, users=[discord.Object(t["opener_id"])]))
+        # their name still shows as a mention, it just does not notify them
+        await interaction.response.send_message(text[:2000], allowed_mentions=discord.AllowedMentions.none())
 
 
 async def setup(bot: commands.Bot):
