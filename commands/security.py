@@ -29,6 +29,7 @@ import perms
 import settings
 import style
 from commands.moderation import add_case
+from commands.tickets import is_ticket_channel
 
 DATA_FILE = "security_data.json"
 SECTION = "Security"
@@ -152,6 +153,8 @@ class Security(commands.GroupCog, group_name="security", group_description="Prot
         if channel_ids & set(config["ignored_channel_ids"]):
             return
         if perms.is_mod(member) or perms.has_any(member, {int(r) for r in config["trusted_role_ids"]}):
+            return
+        if is_ticket_channel(message.channel):
             return
 
         reason, spam = await self.message_problem(message, config, new)

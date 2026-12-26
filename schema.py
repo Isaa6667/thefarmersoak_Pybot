@@ -153,7 +153,7 @@ SECTIONS = [
               "Only reports what it would have done. Turn this off when you're happy, or nothing is protected."),
         Field("log_channel_id", "channel", "Security log", help="Blank uses the moderation log."),
         Field("trusted_role_ids", "roles", "Skip the message filters for", [], "Moderators and up are always skipped."),
-        Field("ignored_channel_ids", "channels", "Channels without message filters", []),
+        Field("ignored_channel_ids", "channels", "Channels without message filters", [], "Tickets and ticket categories are always skipped."),
         Field("timeout_minutes", "number", "Timeout for spam, in minutes", 10, "0 only deletes the messages.", high=40320),
         Field("spam_messages", "number", "Spam: this many messages", 7, "0 turns it off.", high=100),
         Field("spam_seconds", "number", "... within this many seconds", 5, low=1, high=60),

@@ -169,7 +169,7 @@ test mode off** on the dashboard under **Security**. Leave your old security bot
 | Rogue staff (5 bans, kicks or deletions in 30 seconds) | Takes their roles off, or kicks it if it's a bot |
 | Bots added by anyone but a Landlord | Kicks the bot |
 
-Moderators and up skip the message filters. The server owner skips everything. The bot can only take roles off people
+Moderators and up skip the message filters, and nothing is filtered in tickets or ticket categories. The server owner skips everything. The bot can only take roles off people
 **below its own role**, so keep it near the top. If another bot does a lot of banning or deleting, add its role to
 **Never act on**. It doesn't put deleted channels or roles back.
 

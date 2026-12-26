@@ -173,6 +173,20 @@ def category_for(guild: discord.Guild, t: dict) -> discord.CategoryChannel | Non
     return None
 
 
+def is_ticket_channel(channel) -> bool:
+    """an open ticket, or anything in a ticket category (threads count as the channel they're in)"""
+    if isinstance(channel, discord.Thread):
+        channel = channel.parent
+    if channel is None:
+        return False
+    config = settings.get("tickets")
+    categories = {str(config["category_id"])} | {str(t["category_id"]) for t in config["types"]}
+    if str(getattr(channel, "category_id", None)) in categories:
+        return True
+    # tickets can also be outside the category, if it's full or was never set
+    return any(i["channel_id"] == channel.id and i["status"] != "closed" for i in load()["items"].values())
+
+
 def check_can_open(member: discord.Member, type_id: str, data: dict) -> dict:
     t = get_type(type_id)
     if t is None:
