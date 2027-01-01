@@ -44,10 +44,8 @@ def load():
     return jsonfile.load(DATA_FILE, {"next": 1, "items": {}})
 
 
-def announcement(guild: discord.Guild | None, title: str, body: str, cc: bool = False) -> discord.Embed:
+def announcement(guild: discord.Guild | None, title: str, body: str) -> discord.Embed:
     top = f"-# {dates.ddmmyyyy(dates.today())}"
-    if cc:
-        top += "\n**CC:** @everyone"
     # guests read these, so the footer is just the pub's name. The titles are the approved formats: keep them.
     e = style.embed(title, f"{top}\n\n{body}")
     icon = guild.icon.url if guild and guild.icon else None
@@ -72,7 +70,6 @@ def join_button() -> discord.ui.Button:
 
 def ping_text(ping: bool) -> tuple[str | None, discord.AllowedMentions]:
     # Discord never pings from inside an embed, so the actual ping goes above it.
-    # The embed shows the CC line, matching the old announcements.
     if not ping:
         return None, discord.AllowedMentions.none()
     return "@everyone", discord.AllowedMentions(everyone=True)
@@ -93,7 +90,7 @@ def scheduled_embed(guild, num: int, s: dict) -> discord.Embed:
         "Press **I'll be there** below if you plan on joining the shift so we can get an idea of attendance!\n\n"
         "We look forward to seeing you at The Farmers Oak!"
     )
-    e = announcement(guild, "Scheduled Shift", body, cc=s.get("cc", True))
+    e = announcement(guild, "Scheduled Shift", body)
     count = len(s["going"])
     e.add_field(name="Coming", value=f"{count} {'person' if count == 1 else 'people'}")
     e.add_field(name="Status", value=STATUS[s["status"]])
@@ -227,7 +224,7 @@ class Shifts(commands.GroupCog, group_name="shift", group_description="Shift ann
             data = load()
             num = data["next"]
             data["next"] += 1
-            s = {"at": at.timestamp(), "status": "scheduled", "going": [], "cc": ping,
+            s = {"at": at.timestamp(), "status": "scheduled", "going": [],
                  "by": interaction.user.id, "channel_id": None, "message_id": None}
             content, mentions = ping_text(ping)
             message = await self.send(interaction, content, mentions,
@@ -255,7 +252,7 @@ class Shifts(commands.GroupCog, group_name="shift", group_description="Shift ann
         view = discord.ui.View(timeout=None)
         view.add_item(join_button())
         await self.send(interaction, content, mentions,
-                        announcement(interaction.guild, "Shift Announcement", body, cc=ping), view)
+                        announcement(interaction.guild, "Shift Announcement", body), view)
         num, s = await todays_shift(("scheduled",), "started")
         if s:
             await refresh_scheduled(self.bot, interaction.guild, num, s)
