@@ -94,6 +94,8 @@ CHART_TEXT = "#DBDEE1"
 LIVE_STALE = 180          # seconds: a server's live list older than this is ignored
 SYNC_EVERY = 10          # seconds between checks for new activity from the game
 SHEET_GAP = 30           # the summary tabs are rewritten at most this often (Google limits writes)
+READ_AT_ONCE = 3         # Roblox records read at the same time (a Raspberry Pi struggles with many)
+READ_TRIES = 3           # tries for each record when Roblox is slow to answer
 OLD_LOG_DAYS = 14         # log batches nobody copied are deleted after this long
 WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
 
@@ -463,12 +465,25 @@ class ActivityStore:
         debug(f"Roblox: deleted {store}/{key}")
 
     async def get_many(self, store: str, keys: list[str]) -> list[tuple[str, dict | None]]:
-        gate = asyncio.Semaphore(8)
+        gate = asyncio.Semaphore(READ_AT_ONCE)
 
         async def one(k):
             async with gate:
-                return k, await self.get(store, k)
-        return await asyncio.gather(*(one(k) for k in keys))
+                for attempt in range(1, READ_TRIES + 1):
+                    try:
+                        return k, await self.get(store, k)
+                    except (asyncio.TimeoutError, TimeoutError):  # one slow reply shouldn't spoil the rest
+                        if attempt == READ_TRIES:
+                            raise
+                        debug(f"Roblox: {store}/{k} timed out, trying again ({attempt} of {READ_TRIES - 1})")
+                        await asyncio.sleep(attempt * 2)
+
+        tasks_ = [asyncio.create_task(one(k)) for k in keys]
+        try:
+            return await asyncio.gather(*tasks_)
+        finally:  # if one failed, don't leave the others running into the next try
+            for t in tasks_:
+                t.cancel()
 
     async def staff_keys(self) -> list[str]:
         """u_<id> for everyone tracked: from the game's index entry, plus a search for any the index missed"""
@@ -1178,6 +1193,7 @@ class Activity(commands.GroupCog, group_name="activity", group_description="Staf
                 await self.write_sheet()
                 self.report_sheet(None)
             except roblox.ERRORS as e:
+                self.sheet_written = time.monotonic()  # wait SHEET_GAP before reading everyone again
                 print(f"[activity] couldn't read activity from Roblox: {describe(e)}")
                 debug_error("reading staff records from Roblox", e)
             except Exception as e:
